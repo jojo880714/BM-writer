@@ -1,0 +1,92 @@
+{
+  "entities": {
+    "Profile": {
+      "title": "Style Profile",
+      "description": "A user's style profile for copywriting.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "Name of the profile" },
+        "brandPersona": { "type": "string", "description": "Brand persona description" },
+        "tone": { "type": "string", "description": "Tone of voice" },
+        "customTone": { "type": "string", "description": "Custom tone description" },
+        "emojiDensity": { "type": "string", "enum": ["none", "low", "medium", "high"], "description": "Emoji density" },
+        "generateHashtags": { "type": "boolean", "description": "Whether to generate hashtags" },
+        "createdBy": { "type": "string", "description": "UID of the creator" },
+        "createdAt": { "type": "number", "description": "Creation timestamp" }
+      },
+      "required": ["name", "brandPersona", "tone", "emojiDensity", "generateHashtags", "createdBy", "createdAt"]
+    },
+    "HistoryItem": {
+      "title": "Generation History",
+      "description": "Record of generated copy.",
+      "type": "object",
+      "properties": {
+        "timestamp": { "type": "number" },
+        "input": { "type": "string" },
+        "versions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "content": { "type": "string" },
+              "platform": { "type": "string" },
+              "tone": { "type": "string" },
+              "timestamp": { "type": "number" }
+            }
+          }
+        },
+        "hashtags": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "platform": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "profileId": { "type": "string" }
+      },
+      "required": ["timestamp", "input", "versions", "platform", "createdBy"]
+    },
+    "Template": {
+      "title": "Copy Template",
+      "description": "Saved templates for quick use.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "category": { "type": "string" },
+        "lastUsed": { "type": "number" },
+        "createdBy": { "type": "string" }
+      },
+      "required": ["title", "content", "category", "createdBy"]
+    },
+    "User": {
+      "title": "User Profile",
+      "description": "User information and roles.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["admin", "user"] },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["email", "role"]
+    }
+  },
+  "firestore": {
+    "/profiles/{profileId}": {
+      "schema": { "$ref": "#/entities/Profile" },
+      "description": "Shared style profiles for the team."
+    },
+    "/history/{historyId}": {
+      "schema": { "$ref": "#/entities/HistoryItem" },
+      "description": "Generation history records."
+    },
+    "/templates/{templateId}": {
+      "schema": { "$ref": "#/entities/Template" },
+      "description": "Shared templates."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User profiles and roles."
+    }
+  }
+}

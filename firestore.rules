@@ -1,0 +1,113 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    function isAdmin() {
+      return isAuthenticated() &&
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+         (request.auth.token.email == "jojo880714@gmail.com" && request.auth.token.email_verified == true));
+    }
+    function isDocCreator() {
+      return isAuthenticated() && request.resource.data.createdBy == request.auth.uid;
+    }
+    function isExistingDocCreator() {
+      return isAuthenticated() && resource.data.createdBy == request.auth.uid;
+    }
+    function creatorUnchanged() {
+      return !('createdBy' in request.resource.data) || request.resource.data.createdBy == resource.data.createdBy;
+    }
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+    function isValidProfile(data) {
+      return hasRequiredFields(['name', 'brandPersona', 'tone', 'emojiDensity', 'generateHashtags', 'createdBy', 'createdAt']) &&
+             isValidString(data.name, 1, 100) &&
+             isValidString(data.brandPersona, 0, 5000) &&
+             isValidString(data.tone, 1, 100) &&
+             data.emojiDensity is number &&
+             data.generateHashtags is bool &&
+             (!('listFormat' in data) || data.listFormat is string) &&
+             (!('customTone' in data) || data.customTone is string) &&
+             data.createdBy is string &&
+             data.createdAt is number;
+    }
+
+    function isValidHistoryItem(data) {
+      return hasRequiredFields(['timestamp', 'input', 'versions', 'platform', 'createdBy']) &&
+             data.timestamp is number &&
+             isValidString(data.input, 0, 20000) &&
+             data.versions is list && data.versions.size() <= 10 &&
+             (!('hashtags' in data) || data.hashtags is list) &&
+             isValidString(data.platform, 1, 50) &&
+             data.createdBy is string;
+    }
+
+    function isValidTemplate(data) {
+      return hasRequiredFields(['title', 'text', 'category', 'createdBy']) &&
+             isValidString(data.title, 1, 200) &&
+             isValidString(data.text, 1, 20000) &&
+             isValidString(data.category, 1, 100) &&
+             data.createdBy is string;
+    }
+
+    function isValidUser(data) {
+      return hasRequiredFields(['email', 'role']) &&
+             data.email is string &&
+             data.role in ['admin', 'user'];
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+    
+    // Users Collection
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isAuthenticated() && isOwner(userId) && isValidUser(request.resource.data) && 
+                    ((request.resource.data.role == 'user') || isAdmin());
+      allow update: if isAuthenticated() && isOwner(userId) && isValidUser(request.resource.data) && 
+                    ((request.resource.data.role == resource.data.role) || isAdmin());
+      allow delete: if isAdmin();
+    }
+
+    // Profiles Collection (Private to each user)
+    match /profiles/{profileId} {
+      allow read: if isExistingDocCreator();
+      allow create: if isAuthenticated() && isDocCreator() && isValidProfile(request.resource.data);
+      allow update: if isExistingDocCreator() && isValidProfile(request.resource.data) && creatorUnchanged();
+      allow delete: if isExistingDocCreator() || isAdmin();
+    }
+
+    // History Collection (Private to each user)
+    match /history/{historyId} {
+      allow read: if isExistingDocCreator();
+      allow create: if isAuthenticated() && isDocCreator() && isValidHistoryItem(request.resource.data);
+      allow update: if isExistingDocCreator() && isValidHistoryItem(request.resource.data) && creatorUnchanged();
+      allow delete: if isExistingDocCreator() || isAdmin();
+    }
+
+    // Templates Collection (Private to each user)
+    match /templates/{templateId} {
+      allow read: if isExistingDocCreator();
+      allow create: if isAuthenticated() && isDocCreator() && isValidTemplate(request.resource.data);
+      allow update: if isExistingDocCreator() && isValidTemplate(request.resource.data) && creatorUnchanged();
+      allow delete: if isExistingDocCreator() || isAdmin();
+    }
+  }
+}

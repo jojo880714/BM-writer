@@ -1,0 +1,44 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-indigo-50: #f5f3fa;
+  --color-indigo-100: #ebe7f5;
+  --color-indigo-200: #d1c7eb;
+  --color-indigo-300: #b8a6e0;
+  --color-indigo-400: #9e86d6;
+  --color-indigo-500: #9a7ed0;
+  --color-indigo-600: #8263b8;
+  --color-indigo-700: #684f93;
+  --color-indigo-800: #4e3b6e;
+  --color-indigo-900: #34274a;
+  --color-indigo-950: #1a1425;
+}
+
+@layer utilities {
+  /* Custom Scrollbar */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    @apply bg-slate-300 rounded-full;
+  }
+
+  .dark ::-webkit-scrollbar-thumb {
+    @apply bg-slate-600;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    @apply bg-slate-400;
+  }
+
+  .dark ::-webkit-scrollbar-thumb:hover {
+    @apply bg-slate-500;
+  }
+}
