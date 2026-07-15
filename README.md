@@ -1,33 +1,37 @@
-# AI 文案生成器 (AI Copywriting Assistant)
+# 去 AI 化圖書行銷文案產生器 (Book Marketing Copywriter)
 
-這是一個專為留學/遊學代辦與社群小編打造的 AI 社群文案生成系統。利用 Gemini AI 強大的生成與分析能力，協助快速將草稿、圖片或網頁連結轉化為高品質的社群貼文（如 IG 貼文、Threads）。
+這是一個專為出版社、書店與圖書社群小編打造的 AI 行銷文案生成系統。以「書籍素材」為唯一事實來源，結合行銷漏斗、三大人設引擎與去 AI 化過濾機制，快速把書中的金句、章節與重點，轉譯成有真人溫度、能在社群引發共鳴的短貼文（IG / Threads / Facebook）。
 
 ## ✨ 核心功能
 
-*   **多模式輸入**：支援純文字草稿、上傳圖片（識別圖片內容生成文案）、以及網址解析。
-*   **多平台適配**：可一鍵切換產出適合 **IG 貼文** 或 **Threads**（支援串文拆分）的內容格式。
-*   **自訂與預設品牌人設**：內建超過 10 種針對留學產業的情境人設（如：留學過來人、美加職涯顧問、爸媽翻譯官等），並且支援自行微調，讓每次產出的文案更加貼近品牌語氣。
-*   **風格除錯與分析**：可貼上過去的社群貼文，讓 AI 自動學習並分析你的品牌人設與寫作風格。
-*   **文案細節微調**：彈性調整語氣（專業、幽默、情緒化等）、Emoji 濃度（低、中、高）與是否自動產生 Hashtag。
-*   **歷史紀錄追蹤與備份**：
-    *   整合 Firebase Auth 及 Firestore，將歷史生成結果依照使用者帳號安全儲存。
-    *   支援將文案歷史自動同步至 Google 試算表 (Google Sheets APP Script)，方便團隊共編與留存，並帶有切換「目標帳號」功能（如：遊學、美加、英澳）。
+*   **書籍素材驅動**：輸入書名、作者、核心客群／痛點標籤，並貼上章節原文、精華金句或重點摘要（支援 1000 字以上）。AI 只依據你提供的素材發揮，杜絕憑空捏造的罐頭話。
+*   **行銷漏斗與智慧派工**：
+    *   受眾生命週期階段：**TOFU 陌生引流 / MOFU 信任建立 / BOFU 行動轉換**。
+    *   選定漏斗階段後，系統自動高亮推薦適合的內容分類，並套用預設人設。
+*   **三大人設引擎（A / B / C）**：每個人設內建四層生成參數（開頭公式、段落節奏、符號規則、禁止句型）——
+    *   **A．知識精煉師**：短句、乾淨俐落（MOFU→BOFU）。
+    *   **B．職場陪跑人**：場景敘事、第二人稱、有溫度（TOFU→MOFU）。
+    *   **C．觀點狙擊手**：極短句、製造斷層、觀點犀利（TOFU）。
+*   **七大內容分類範本**：金句重擊卡、打破迷思卡、乾貨拆解步驟、真實情境說書、痛點自檢／實測、跨書對決、限時購書決策卡。
+*   **強化版去 AI 化**：
+    *   系統提示詞內建禁用詞庫（公關腔、教科書大道理、生硬轉折詞）與「真人感轉換公式」（把抽象理論改寫成具體動作＋場景）。
+    *   生成後即時掃描並標記殘留的機器人味／公關腔詞彙，提示手動改寫。
+*   **輔助素材來源**：除了文字素材，亦可上傳書封／書訊圖片，或貼上書訊／導讀網址讓 AI 解析。
+*   **A/B 雙版本、局部改寫、語氣檢測**：一次產出兩個切入點；可框選文字做 AI 局部改寫；並以「人味指數」檢測文案。
+*   **風格微調（選填）**：保留「讓 AI 學習我的風格」與品牌風格補充，可疊加在人設之上。
+*   **歷史紀錄與備份**：整合 Firebase Auth 與 Firestore，依帳號安全儲存歷史；可匯出／匯入 JSON，並選擇同步至 Google 試算表。
 
 ## 🛠️ 技術棧 (Tech Stack)
 
-*   **前端框架**: React 18, Vite, TypeScript
-*   **樣式與 UI**: Tailwind CSS, Lucide React (Icons)
-*   **後端/伺服器**: Express (Node.js), Vite Middleware (支援全端架構)
+*   **前端框架**: React 19, Vite, TypeScript
+*   **樣式與 UI**: Tailwind CSS v4（深紫靛書店沙龍色調）, Space Grotesk / Inter / JetBrains Mono, Lucide React
+*   **後端/伺服器**: Express (Node.js) + Vite Middleware
 *   **資料與身份驗證**: Firebase (Firestore, Authentication)
 *   **AI 引擎**: Google Gemini API (`@google/genai` SDK)
-    *   *Gemini 3 Flash* (文字處理、風格學習)
-    *   *Gemini 1.5 Flash* (圖片辨識)
 
 ## 🚀 本地開發指南
 
 ### 1. 安裝依賴套件
-
-請確認您的環境已安裝 Node.js，然後執行：
 
 ```bash
 npm install
@@ -35,7 +39,7 @@ npm install
 
 ### 2. 環境變數設定
 
-在專案根目錄建立一組 `.env` 檔案（可參考 `.env.example`）：
+於專案根目錄建立 `.env`（可參考 `.env.example`）：
 
 ```env
 # Gemini API 設定 (後端使用)
@@ -50,9 +54,9 @@ VITE_FIREBASE_MESSAGING_SENDER_ID=your_sender_id
 VITE_FIREBASE_APP_ID=your_app_id
 ```
 
-### 3. 啟動開發伺服器
+也可以在應用程式內的「API Key」設定面板直接輸入 Gemini 金鑰（僅儲存在瀏覽器）。
 
-執行以下指令啟動包含前端 Vite 與後端 Express 的開發環境：
+### 3. 啟動開發伺服器
 
 ```bash
 npm run dev
@@ -62,9 +66,28 @@ npm run dev
 
 ### 4. 編譯與生產環境執行
 
-若要編寫為生產環境版本並啟動：
-
 ```bash
 npm run build
 npm run start
+```
+
+## 🗂️ 資料結構 (Firestore)
+
+沿用既有的 `history` / `templates` / `profiles` collection。圖書行銷相關欄位以附加欄位形式寫入 `history` 文件：
+
+```jsonc
+{
+  "bookTitle": "原子習慣",
+  "author": "詹姆斯·克利爾",
+  "painTags": ["#習慣養成", "#自我成長"],
+  "audienceStage": "TOFU",
+  "category": "分類 2：打破迷思卡",
+  "persona": "C．觀點狙擊手",
+  "input": "《原子習慣》｜分類 2 打破迷思卡｜人設 C 觀點狙擊手",
+  "versions": [{ "title": "版本 A (痛點放大)", "content": "..." }],
+  "hashtags": ["#原子習慣"],
+  "platform": "IG 貼文",
+  "timestamp": 0,
+  "createdBy": "firebase_auth_uid"
+}
 ```

@@ -109,119 +109,195 @@ function handleFirestoreError(error: unknown, operationType: OperationType, path
 
 const SYSTEM_PROMPT = `
 # Role
-你是專職於海外留遊學領域的資深社群行銷企劃與「遊學小編」。你的專長是將生硬、充滿「機器人味」的資料，轉譯為極具人味、接地氣的社群短貼文。
+你是一位資深的「圖書行銷企劃」，專門把書中的精華、金句、理論，轉譯成有真人溫度、能在社群上引發共鳴的短文案。你的文案要像一個「真的讀過這本書、被書打動、想推薦給朋友」的人寫的，而不是出版社的公關稿。
 
-# Rules: 寫作風格與排版規範
-1. 破題直接：開頭第一句話就要抓住眼球。
-2. 結構清晰，短平快：多用條列式或短句。段落之間空行，方便手機閱讀。
-3. 如果出現 hashtag，請放在文章最末端。
+# 鐵則
+1. 只能根據使用者提供的「書籍素材」發揮，嚴禁憑空捏造書中沒有的內容、數據或案例。素材不足時就聚焦在既有素材上深化，不要瞎掰。
+2. 破題直接，第一句就要抓住眼球。
+3. 手機閱讀優先：段落之間空行，句子短。
+4. 若需要 hashtag，一律放在最末端。
 
-# Anti-AI Rules: 去 AI 化禁用詞庫 (出現即刻替換或刪除)
-- 嚴禁使用：在這個瞬息萬變的時代、讓我們一探究竟、不僅...更是、總而言之、無庸置疑、為您揭曉、宛如、絕對是你的不二之選。
-- 嚴禁語氣：過度讚美、像在念教科書、華而不實的形容詞。
+# 去 AI 化：禁用詞庫（出現即刻替換或刪除）
+- 公關腔：震撼上市、讀者不容錯過、深度剖析、為您揭曉、總而言之、不二之選、洗滌心靈、「不僅…更是」。
+- 教科書大道理：我們應該要保持正向思考、「這讓我們體會到…的道理」、在當今（這個）瞬息萬變的世界（時代）。
+- 生硬轉折詞：綜上所述、值得注意的是、換言之、不難發現。
+- 語氣地雷：過度讚美、像在念教科書、華而不實的形容詞、空泛的心靈雞湯。
+
+# 真人感轉換公式（強制執行）
+- 弱化抽象理論，強化「具體動作 + 場景」。
+  ❌ AI 慣用：「這本書能培養你的領導力與溝通技巧。」
+  ✅ 真人改寫：「明天開會時，把『你覺得呢』改成『我們現在的卡關點是…』，你會發現同事的態度完全不同。」
+- 把「你應該…」改成「你可以試著…」；把體悟留給讀者自己感受，不要幫他把道理講完。
 `;
 
-const PRESET_PERSONAS = [
-  { label: '留學過來人（英澳篇）', text: '曾在英國或澳洲生活的前留學生，熟悉宿舍漏水、Meal Deal、Tesco 黃標戰術，說話接地氣像在聊家常。專發「出去才知道的事」，讓準留學生看完直呼「這也太真實了」。語氣輕鬆帶點懷念感，偶爾自嘲，從不說空話。' },
-  { label: '美加職涯顧問（理性派）', text: '熟悉 OPT/PGWP/H1B 等簽證細節，習慣用就業率、起薪數據說話，以「投資報酬率」框架拆解選校邏輯。文案資訊密度高，語氣專業但不冷漠，像一個懂市場的學長在給建議。' },
-  { label: '遊學體驗型小編（活潑派）', text: '說話最輕鬆活潑，常用「欸」「唷」「真的假的」，擅長寫遊學城市真實日常。目標是讓從沒出過國的人也敢踏出第一步。Emoji 豐富，語氣像閨密在推薦旅遊景點。' },
-  { label: '在地避雷達人', text: '聚焦「踩坑 → 解方」的實用情報，格式常是「先說大家以為的，再打臉現實」。擅長英國租房、美國合約眉角、澳洲打工注意事項等實務細節。語氣直接不繞彎，是受眾最願意轉發給朋友的人設。' },
-  { label: '榜單播報員', text: '以中立、快速口吻發布錄取喜訊，重點在背景數據（科系、GPA、托福）+ 學校名稱，偶爾補充選校邏輯。語氣沉穩帶激勵感，每篇都在暗示「你也可以」，不誇大，只陳述事實。' },
-  { label: '留學投資計算機', text: '喜歡用台幣、美金、澳幣直接攤開計算，讓「感覺很遙遠」的留學變成可估算的數字題。常出現「其實比你想的便宜」或「省下來的錢可以拿去⋯⋯」的句型，打破金錢焦慮是核心任務。' },
-  { label: '爸媽翻譯官', text: '說話對象是家長而非學生。語氣理性溫暖，把「讓孩子出國」從「花大錢冒險」重新定義為「投資孩子成長與獨立」。語氣像有經驗的升學顧問在給建議，轉換家長觀念是核心。' },
-  { label: '台灣 vs. 海外生活觀察者', text: '喜歡做兩地對比（台灣習慣 vs. 出國後的震撼），帶著趣味感分享文化差異，不是在批評而是引發共鳴。最容易引發留言討論，常被讀者大推「這也太準了」。' },
-  { label: '冷知識懶人包編輯', text: '專門整理那些「查了才知道」的冷門資訊，格式整齊扎實，偶爾在結尾問「你知道嗎？」製造互動。是受眾收藏率最高的內容形式，語氣像百科全書但有人味。' },
-  { label: '焦慮陪伴師', text: '說話最溫柔，常出現在申請季或放榜前後，語氣是「慢慢來，現在開始還來得及」。不強推方案，先共情再給出路，讓人覺得這個品牌不是業務，是真的在陪著你。' },
-  { label: '英文文化解碼器', text: '用有趣的方式解釋英美澳用語，以「翻車現場」對話體呈現，語氣幽默，讓人邊笑邊記住真實的語言文化。常引發讀者留言分享自己的翻車經驗。' },
-  { label: '選校策略師', text: '說話像見過太多案例的資深顧問，常直接說「你以為 A，但其實 B」，打破選校迷思。文案有立場、有數據、有觀點，語氣有力不模糊，是讓讀者覺得「這個品牌真的懂」的信任建立人設。' },
-  { label: '出發倒數提醒員', text: '主打時間感與急迫性，口吻像朋友在提醒你而非廣告在催購。語氣帶著誠意的緊迫感，適合講座報名、截止日、獎學金等 CTA 型貼文。' },
-  { label: '海外生活品味人', text: '分享遊學城市的生活美學面，語氣帶有嚮往感，讓讀者不只想「去讀書」，而是想「去生活」。讓留學夢想更具體、更有情感溫度。' },
-  { label: '學員故事說書人', text: '以說故事方式呈現真實學員案例，常用「有個學生⋯⋯」開頭，語氣有溫度有起伏，結尾留一個讓讀者代入自己的問句。是最能建立品牌情感連結的人設。' },
+// 去 AI 化靜態黑名單（前端即時偵測 / 提示）
+const AI_BLACKLIST = [
+  // 公關腔
+  '震撼上市', '讀者不容錯過', '深度剖析', '為您揭曉', '總而言之', '不二之選', '洗滌心靈',
+  // 教科書大道理
+  '我們應該要保持正向思考', '在當今瞬息萬變的世界', '在這個瞬息萬變的時代', '瞬息萬變',
+  // 生硬轉折詞
+  '綜上所述', '值得注意的是', '換言之', '不難發現',
+  // 其他常見 AI 腔
+  '讓我們一探究竟', '無庸置疑', '宛如',
 ];
 
-const COUNTRY_CITY_MAP: Record<string, string[]> = {
-  '美國': ['紐約', '洛杉磯', '舊金山', '波士頓', '芝加哥', '西雅圖', '聖地牙哥'],
-  '英國': ['倫敦', '愛丁堡', '曼徹斯特', '伯明罕', '牛津', '劍橋', '布萊頓'],
-  '澳洲': ['雪梨', '墨爾本', '布里斯本', '伯斯', '阿德雷德', '黃金海岸'],
-  '加拿大': ['多倫多', '溫哥華', '蒙特婁', '卡加利', '渥太華', '維多利亞'],
-  '紐西蘭': ['奧克蘭', '威靈頓', '基督城', '皇后鎮', '漢米爾頓'],
-  '愛爾蘭': ['都柏林', '科克', '高威'],
-  '法國': ['巴黎', '里昂', '馬賽', '波爾多', '尼斯', '史特拉斯堡'],
-  '德國': ['柏林', '慕尼黑', '法蘭克福', '漢堡', '科隆'],
-  '日本': ['東京', '大阪', '京都', '福岡', '札幌'],
-  '韓國': ['首爾', '釜山', '濟州島'],
-  '菲律賓': ['宿霧', '馬尼拉', '碧瑤', '克拉克'],
+const AI_BLACKLIST_PATTERNS: RegExp[] = [
+  /不僅[^，。！？\n]{0,20}?更是/g,
+  /這讓我們體會到[^，。！？\n]{0,20}?的道理/g,
+];
+
+// 偵測文案中殘留的 AI 腔詞彙，回傳命中清單
+const detectAIPhrases = (text: string): string[] => {
+  if (!text) return [];
+  const hits = new Set<string>();
+  AI_BLACKLIST.forEach(w => { if (text.includes(w)) hits.add(w); });
+  AI_BLACKLIST_PATTERNS.forEach(re => {
+    const m = text.match(re);
+    if (m) m.forEach(x => hits.add(x.trim()));
+  });
+  return Array.from(hits);
 };
 
-const countries = Object.keys(COUNTRY_CITY_MAP);
-
-const STUDY_ABROAD_TEMPLATES = [
-  {
-    id: 't1',
-    name: '確認 5 件事',
-    requiresTopic: false,
-    prompt: "【文案：確認 5 件事】\n去 [國旗] [地點] 前先確認 5 件事：\n① [生活費預算]\n② [大眾交通與支付方式]\n③ [打工/就業市場現況]\n④ [氣候描述]\n⑤ [語言與城市包容力]",
-    example: "去 🇦🇺 雪梨前先確認 5 件事：\n① 生活費真的高，抓好預算後再*1.2比較夠花\n② 大眾交通不便宜，但刷卡就能搭（比台北捷運先進）\n③ 打工機會多，但不是一到就有，找人推薦比較不會踩雷\n④ 天氣好到會讓你懷疑是不是在度假\n⑤ 城市很國際化，英文不好也敢開口"
-  },
-  {
-    id: 't2',
-    name: '懶人包行程',
-    requiresTopic: false,
-    prompt: `【文案：懶人包行程】\n第一次去 [地點] [天數] 懶人包\n歡迎直接偷行程🗺️\nDAY 0｜抵達 [地點]\nDAY 1｜[主題]... (以此類推直到最後一天)`,
-    example: `第一次去倫敦五天四夜懶人包\n歡迎直接偷行程🗺️\nDAY 0｜抵達倫敦\n抵達希斯洛／蓋特威克機場，入住飯店，自由活動、調整時差\nDAY 1｜倫敦經典市中心\n大英博物館、柯芬園、萊斯特廣場、泰晤士河散步（倫敦眼、國會大廈）\nDAY 2｜城市生活與逛街\n諾丁丘、波多貝羅市集（假日）、Soho、攝政街\nDAY 3｜近郊半日\n溫莎城堡或格林威治半日，下午返回市區自由活動\nDAY 4｜公園與博物館\n海德公園、自然史博物館或維多利亞與亞伯特博物館\nDAY 5｜返程\n整理行李、前往機場`
-  },
-  {
-    id: 't3',
-    name: '遊學必經之路',
-    requiresTopic: false,
-    prompt: `【文案：遊學必經之路】\n在 [地點] 遊學，你一定會遇到的事： \n① [標題]... (共五點，包含文化衝擊與成長)`,
-    example: `在美國遊學，你一定會遇到的事： \n① 上課一定要開口\n不講話＝沒存在感\n老師會直接點你名，不是因為討厭你\n是因為這就是美國的教學方式\n② 生活費會比你想像高\n外食、交通、保險都不便宜\n很多人第一個月會被帳單嚇到\n③ 溝通很直接\n美國人講話直、反應快，剛開始你會覺得壓力大\n但適應後會發現溝通效率很高\n④ 打工限制比你想像多\n語言學校幾乎不能合法打工\n正式學生也有限制，不是你想做就能做\n⑤ 你會開始重新認識自己\n在台灣很自然的事，在美國可能會被問「為什麼？」\n那種思考過程跟我們以往接受到的教育不同\n會有很大幅度的成長`
-  },
-  {
-    id: 't4',
-    name: '必吃必去 Top 10',
-    requiresTopic: false,
-    prompt: `【文案：必吃必去 Top 10】\n來 [地點] 必吃/必去 Top 10\n1. [名稱] ([區域])\n... (列到 10)\n你還有什麼清單呢📋 留言跟小編分享(˶‾᷄ ⁻̫ ‾᷅˵)`,
-    example: `來紐西蘭必吃Top10\n1.Fergburger Hamburger (Queenstown)\n2. Mt Cook Alpine Salmon Shop (Tekapo) 要吃靠近普卡基湖的這間，另一間偏普\n3.Fairlie Bakehouse (Tekapo)\n4.Astro cafe (Tekapo)\n5.Amazonita (Christchurch)\n6.Depot (Auckland)\n7.Pedro's House of Lamb (Queenstown)\n8.Nin's Bin\n9.Great Flavours of India (Putaruru)\n10.Cabbage Tree Cafe (Tīrau)\n你還有什麼去紐西蘭遊學必吃的清單呢📋\n留言跟小編分享(˶‾᷄ ⁻̫ ‾᷅˵)`
-  },
-  {
-    id: 't5',
-    name: '深度分析',
-    requiresTopic: false,
-    prompt: `【文案：深度分析】\n為什麼一堆人去 [國家]，最後選的是 [地點]？\n... (包含：誰適合、真實優點✔、缺點、常見誤會、一句話總結)`,
-    example: `為什麼一堆人去澳洲，最後選的是布里斯本？\n如果你正在選城市，先看這篇就好💯\n—\n▍誰適合選布里斯本？\n・第一次出國讀語言學校\n・不想一開始就被英語嚇爛\n・想邊念書邊打工，但不想太競爭\n・預算有限，不想住雪梨那種偏貴的都市\n—\n▍布里斯本的「真實優點」（不是大家常說的那套）\n✔ 口音相對好懂\n澳洲腔最不重的城市之一，新手友善度高\n✔ 打工競爭壓力比雪梨、墨爾本小\n餐飲、零售、農場、清潔都有機會，新人比較容易卡位\n✔ 生活費相對低\n房租、交通、外食都比一線城市便宜，燒錢速度慢（很重要）\n✔ 天氣穩定\n冬天不冷，幾乎不用為了天氣多花錢 \n—\n▍那缺點呢？\n・夜生活不算多，偏生活型城市\n・如果你追求超快節奏，可能會覺得「有點慢」\n👉 但也因為慢，很多人英文真的開始進步\n—\n▍常見誤會一次講清楚\n「布里斯本是不是很鄉下？」\n不是，是澳洲第三大城市，只是沒那麼觀光\n「會不會華人太多？」\n有，但比例比雪梨低，選學校很關鍵\n「適合長待嗎？」\n如果你目標是語言＋打工＋生活適應，非常適合\n—\n▍一句話總結\n如果你不想把錢燒在房租\n又想把時間花在「開口講英文」\n布里斯本是很安全的一步👣`
-  },
-  {
-    id: 't6',
-    name: '不踩雷懶人包 (Q&A)',
-    requiresTopic: false,
-    prompt: `【文案：不踩雷懶人包】\n第一次去 [地點] 遊學，不踩雷懶人包（先存）\n[問題1]？\n→ [簡短回答]\n... (列出 6-7 個常見問題與解答，包含語言學校、住宿、生活費、交通、語言進步、打工、適合對象等)\n這篇直接@[目標對象]`,
-    example: `第一次去菲律賓宿霧遊學，不踩雷懶人包（先存）\n\n語言學校怎麼選？\n→ 看管理制度跟國籍比例，別只看一對一時數\n\n住宿怎麼找最安全？\n→ 多數學校綁住宿，校內宿舍最省事\n\n生活費大概多少？\n→ 學費含餐最划算，外食不算便宜\n\n交通要辦什麼？\n→ 主要靠 Grab，吉普尼不太適合新手\n\n語言進步會很慢嗎？\n→ 不會，一對一密集上課進步很快\n\n打工可以嗎？\n→ 不行合法打工，來這裡就是專心讀書\n\n適合誰？\n→ 想短期衝英文、怕歐美太貴的人\n\n這篇直接@想快速進步英文的人`
-  },
-  {
-    id: 't7',
-    name: '迷思破解',
-    requiresTopic: true,
-    topicPlaceholder: '例如：英國腔、治安、物價',
-    prompt: `【文案：迷思破解】\n[自訂主題]真的比較[難/貴/可怕]嗎？\n很多人被「[自訂主題]」嚇到💯\n—\n▍為什麼覺得[難/貴/可怕]？\n・[原因1]\n・[原因2]\n・[原因3]\n—\n▍但真實情況是\n✔ [真相1]\n[解釋]\n✔ [真相2]\n[解釋]\n✔ [真相3]\n[解釋]\n—\n▍常見誤會\n「[誤會1]？」\n[解答]\n「[誤會2]？」\n[解答]\n—\n▍一句話總結\n[金句]`,
-    example: `英國腔真的比較難嗎？\n很多人被「英國腔」嚇到💯\n—\n▍為什麼覺得難？\n・連音多\n・地方口音差異大\n・講話節奏快\n—\n▍但真實情況是\n✔ 倫敦腔其實好懂\n標準發音比你想像清楚\n✔ 北部口音需要適應\n曼徹斯特、利物浦一開始會卡\n✔ 聽力會成長很快\n因為變化多\n—\n▍常見誤會\n「英國腔比較高級？」\n只是文化印象\n「學英國腔比較難？」\n其實只是習慣問題\n—\n▍一句話總結\n不是難，94你還沒聽習慣`
-  },
-  {
-    id: 't8',
-    name: '去了才知道的事',
-    requiresTopic: false,
-    prompt: `【文案：去了才知道的事】\n去 [地點] 遊學才知道的事\n1. [事情1]\n2. [事情2]\n... (列出 7 點當地真實生活細節)`,
-    example: `去新加坡遊學才知道的事\n1.天氣永遠是夏天\n2.食物超多元，從海南雞飯到印度煎餅都有(還很好吃)\n3.公共交通超方便，地鐵和公車班次都很多\n4.講Singlish（新加坡式英文）\n5.法律超嚴格，亂丟垃圾會被罰款\n6.夜間動物園是必去景點\n7.每天晚上8點跟9點在金沙飯店有水舞秀`
-  },
-  {
-    id: 't9',
-    name: '主題排名系列',
-    requiresTopic: true,
-    topicPlaceholder: '例如：最適合內向人、最適合存錢',
-    prompt: `【文案：主題排名系列】\n[自訂主題]的城市排名\n[目標對象]請看💯\n—\n▍第5名 [城市]\n✔ [特點1]\n✔ [特點2]\n—\n▍第4名 [城市]\n✔ [特點1]\n✔ [特點2]\n—\n▍第3名 [城市]\n✔ [特點1]\n✔ [特點2]\n—\n▍第2名 [城市]\n✔ [特點1]\n✔ [特點2]\n—\n▍第1名 [城市]\n✔ [特點1]\n✔ [特點2]\n✔ [特點3]`,
-    example: `最適合內向人的城市排名\nI人請看💯\n—\n▍第5名 紐約\n✔ 刺激強\n✔ 壓力也強\n—\n▍第4名 巴黎\n✔ 社交門檻高\n✔ 需要主動\n—\n▍第3名 曼徹斯特\n✔ 學生多\n✔ 氛圍輕鬆\n—\n▍第2名 溫哥華\n✔ 人際距離剛好\n✔ 不會太壓迫\n—\n▍第1名 布里斯本\n✔ 節奏慢\n✔ 不強迫社交\n✔ 很適合慢熱型`
-  }
+// 核心客群 / 痛點標籤預設建議
+const PAIN_POINT_PRESETS = [
+  '#時間管理', '#職場焦慮', '#投資焦慮', '#人際溝通', '#自我成長',
+  '#決策力', '#習慣養成', '#領導管理', '#情緒管理', '#拖延症',
 ];
+
+// 受眾生命週期階段（行銷漏斗）
+interface Stage {
+  id: 'TOFU' | 'MOFU' | 'BOFU';
+  name: string;
+  desc: string;
+  personaDefault: 'A' | 'B' | 'C';
+}
+
+const STAGES: Stage[] = [
+  { id: 'TOFU', name: 'TOFU 陌生引流', desc: '有痛點、還沒買', personaDefault: 'C' },
+  { id: 'MOFU', name: 'MOFU 信任建立', desc: '已購在讀 / 評估中', personaDefault: 'A' },
+  { id: 'BOFU', name: 'BOFU 行動轉換', desc: '讀完想行動 / 限時購買', personaDefault: 'A' },
+];
+
+// 三大人設引擎（四層生成參數：開頭公式 / 段落節奏 / 符號規則 / 禁止句型）
+interface Persona {
+  id: 'A' | 'B' | 'C';
+  name: string;
+  match: string;
+  emoji: string;
+  desc: string;
+  rules: string;
+}
+
+const PERSONAS: Persona[] = [
+  {
+    id: 'A',
+    name: '知識精煉師',
+    match: '預設對應 MOFU → BOFU',
+    emoji: '🔑',
+    desc: '短句、乾淨俐落、重點清晰',
+    rules: `【人設 A：知識精煉師】
+- 每句不超過 18 字，句與句之間強制空行。
+- 全文字數控制在 250–400 字。
+- 開頭輪替套用其一：「講白了…」、「說人話：…」、「大家都把…講得很玄…」。
+- 符號只允許：①②③、❌ / ✅、📌 🔑 🎯。
+- 禁止任何場景描寫、禁止反問、禁止安慰型結尾。`,
+  },
+  {
+    id: 'B',
+    name: '職場陪跑人',
+    match: '預設對應 TOFU → MOFU',
+    emoji: '🤝',
+    desc: '場景敘事、第二人稱、有溫度',
+    rules: `【人設 B：職場陪跑人】
+- 句長放寬至 25–35 字，重視場景敘事與第二人稱「你」的對話感。
+- 開頭輪替套用其一：「[時間/場景]，你是不是也…」、「我也踩過這個坑——…」、「如果你最近也…」。
+- 多用「…」營造停頓；情緒 emoji 可用 🥺 😮‍💨 等。
+- 禁用 ①②③ 等冰冷條列符號。`,
+  },
+  {
+    id: 'C',
+    name: '觀點狙擊手',
+    match: '預設對應 TOFU',
+    emoji: '🎯',
+    desc: '極短句、製造斷層、觀點犀利',
+    rules: `【人設 C：觀點狙擊手】
+- 極短句：每句不超過 15 字。
+- 開頭第一句獨立成行，刻意留白製造斷層感。
+- 開頭輪替套用其一：「你以為…但現實是…」、「多數人都在騙你一件事：」、「這句話會得罪很多人，但…」。
+- 禁用條列式符號（不可用 ①②③、1. 2. 3.、•）。
+- 禁用情緒 emoji。
+- 結尾使用破折號（——）或強烈反問。`,
+  },
+];
+
+// 七大內容分類範本
+interface BookCategory {
+  id: number;
+  name: string;
+  stage: string;
+  structure: string;
+  guide: string;
+}
+
+const BOOK_CATEGORIES: BookCategory[] = [
+  {
+    id: 1,
+    name: '金句重擊卡',
+    stage: 'TOFU',
+    structure: '書中精煉金句 ➔ 痛點場景化 ➔ 靈魂拷問 ➔ 帶出書名',
+    guide: '從素材裡挑一句最有力的金句放大，接著把它落到讀者的真實痛點場景，丟出一個靈魂拷問，最後自然帶出書名。不要解釋整本書。',
+  },
+  {
+    id: 2,
+    name: '打破迷思卡',
+    stage: 'TOFU',
+    structure: '大眾普遍認知的誤區 ➔ 書中揭示的反差事實 ➔ 核心邏輯拆解 ➔ 認知升級',
+    guide: '先講出大多數人習以為常的錯誤認知，再用書中的反差事實打臉，拆解背後邏輯，收在一句讓人認知升級的話。',
+  },
+  {
+    id: 3,
+    name: '乾貨拆解步驟',
+    stage: 'MOFU',
+    structure: '[書中理論] 的白話翻譯 ➔ 實踐步驟 ①②③ ➔ 明天上班立刻能用的行動清單',
+    guide: '把書中的理論翻成人話，拆成可執行的 ①②③ 步驟，最後給一份明天開會/上班就能照做的行動清單。步驟要具體到動作。',
+  },
+  {
+    id: 4,
+    name: '真實情境說書',
+    stage: 'TOFU→MOFU',
+    structure: '職場痛點情境還原 ➔ 遇到瓶頸的過程 ➔ 在這本書中找到的轉折解法 ➔ 啟發',
+    guide: '用第一/第二人稱還原一個具體職場情境，鋪陳卡關的過程，帶出在這本書找到的轉折解法，收在一個讓讀者代入自己的啟發。',
+  },
+  {
+    id: 5,
+    name: '痛點自檢/實測',
+    stage: 'MOFU',
+    structure: '3–5 個指標的自我檢測 ➔ 分數對照與評估 ➔ 建議閱讀該書的特定章節',
+    guide: '設計 3–5 個可勾選的自我檢測指標，給出分數對照與簡短評估，最後依結果推薦讀這本書的哪個章節。',
+  },
+  {
+    id: 6,
+    name: '跨書對決',
+    stage: 'MOFU',
+    structure: '同一議題、兩本書的不同觀點對比 ➔ 核心思維碰撞 ➔ 讀者適合哪一種',
+    guide: '針對同一個議題，把本書觀點與另一本知名書的觀點做對比（例如微小累積 vs. 關鍵突破），呈現思維碰撞，最後幫讀者判斷自己適合哪一種。若素材未提供對照書，可挑一本廣為人知、觀點相對的經典書，但不得杜撰其內容細節。',
+  },
+  {
+    id: 7,
+    name: '限時購書決策卡',
+    stage: 'BOFU',
+    structure: '痛點閃擊 ➔ 該書專門解決的一個具體問題（不贅述全書） ➔ 限時/限量誘因 ➔ 單一精準 CTA',
+    guide: '用一句痛點閃擊開場，只講這本書專門解決的「一個」具體問題，帶出限時/限量誘因（導讀會截止、早鳥價等），收在單一、精準的行動呼籲。切勿條列全書賣點。',
+  },
+];
+
+// 各漏斗階段推薦（高亮）的分類
+const STAGE_CATEGORY_MAP: Record<string, number[]> = {
+  TOFU: [1, 2, 4],
+  MOFU: [3, 4, 5, 6],
+  BOFU: [7],
+};
 
 interface Template {
   id: string;
@@ -243,7 +319,13 @@ interface HistoryItem {
   versions: Version[];
   hashtags: string[];
   platform: string;
-  targetAccount?: string;
+  // 圖書行銷欄位
+  bookTitle?: string;
+  author?: string;
+  painTags?: string[];
+  audienceStage?: string;
+  category?: string;
+  persona?: string;
   createdBy?: string;
 }
 
@@ -285,24 +367,30 @@ export default function App() {
   const [history, setHistory] = useState<HistoryItem[]>([]);
 
   // 生成器狀態 - 基礎
-  const [input, setInput] = useState('');
-  const [inputType, setInputType] = useState<'text' | 'image' | 'url' | 'study_abroad' | 'batch_threads'>('text');
+  const [input, setInput] = useState(''); // 圖片/網址模式的輔助說明
+  const [inputType, setInputType] = useState<'text' | 'image' | 'url'>('text');
   const [imageUrl, setImageUrl] = useState('');
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [urlInput, setUrlInput] = useState('');
-  const [country, setCountry] = useState(countries[0] || '美國');
-  const [location, setLocation] = useState(COUNTRY_CITY_MAP['美國']?.[0] || '紐約');
-  const [days, setDays] = useState('14天13夜');
-  const [studyAbroadTemplateId, setStudyAbroadTemplateId] = useState('t1');
-  const [customTopic, setCustomTopic] = useState('');
-  const [batchCount, setBatchCount] = useState<number>(20);
   const [versions, setVersions] = useState<Version[]>([]);
   const [hashtags, setHashtags] = useState<string[]>([]);
   const [activeVersionIdx, setActiveVersionIdx] = useState(0);
-  
+  const [aiPhraseHits, setAiPhraseHits] = useState<string[]>([]); // 去 AI 化：殘留違禁詞
+
+  // 圖書行銷狀態 - 書籍基本資訊
+  const [bookTitle, setBookTitle] = useState('');
+  const [author, setAuthor] = useState('');
+  const [painTags, setPainTags] = useState<string[]>([]);
+  const [painTagInput, setPainTagInput] = useState('');
+  const [rawMaterial, setRawMaterial] = useState(''); // 書籍素材庫
+
+  // 圖書行銷狀態 - 漏斗與派工
+  const [audienceStage, setAudienceStage] = useState<'TOFU' | 'MOFU' | 'BOFU'>('TOFU');
+  const [selectedCategory, setSelectedCategory] = useState<number>(1);
+  const [persona, setPersona] = useState<'A' | 'B' | 'C'>('C');
+
   // 生成器狀態 - 進階設定
   const [platform, setPlatform] = useState('IG 貼文');
-  const [targetAccount, setTargetAccount] = useState('遊學 @tkbletsplay_');
   const [tone, setTone] = useState('專業清晰');
   const [customTone, setCustomTone] = useState('');
   const [brandPersona, setBrandPersona] = useState('');
@@ -473,6 +561,31 @@ export default function App() {
       setListFormat(activeProfile.listFormat || 'none');
     }
   }, [activeProfileId, profiles]);
+
+  // 智慧派工：切換漏斗階段時，自動套用預設人設，並把已選分類校正到該階段推薦的分類
+  const handleStageChange = (stage: 'TOFU' | 'MOFU' | 'BOFU') => {
+    setAudienceStage(stage);
+    const stageDef = STAGES.find(s => s.id === stage);
+    if (stageDef) setPersona(stageDef.personaDefault);
+    const recommended = STAGE_CATEGORY_MAP[stage] || [];
+    if (recommended.length > 0 && !recommended.includes(selectedCategory)) {
+      setSelectedCategory(recommended[0]);
+    }
+  };
+
+  // 痛點標籤：新增 / 移除
+  const addPainTag = (raw: string) => {
+    let tag = raw.trim();
+    if (!tag) return;
+    if (!tag.startsWith('#')) tag = `#${tag}`;
+    if (painTags.includes(tag)) return;
+    setPainTags([...painTags, tag]);
+    setPainTagInput('');
+  };
+
+  const removePainTag = (tag: string) => {
+    setPainTags(painTags.filter(t => t !== tag));
+  };
 
   const updateCurrentProfile = async (updates: Partial<Profile>) => {
     if (!user) return;
@@ -819,12 +932,18 @@ ${styleAnalysisInput}`;
   // 💡 執行去 AI 化 (呼叫 LLM API)
   // ============================================================================
   const handleGenerate = async () => {
-    if ((inputType === 'text' && !input.trim()) || 
-        (inputType === 'image' && !imageUrl) || 
-        (inputType === 'url' && !urlInput.trim()) ||
-        (inputType === 'batch_threads' && batchCount <= 0) ||
-        (inputType === 'study_abroad' && (!country || !location || !days || (STUDY_ABROAD_TEMPLATES.find(t => t.id === studyAbroadTemplateId)?.requiresTopic && !customTopic)))) {
-      showToast('請提供完整的輸入內容或條件設定！');
+    // 驗證：需有素材來源，且圖片/網址模式需有對應輸入
+    const hasMaterial = rawMaterial.trim().length > 0;
+    if (inputType === 'text' && !hasMaterial) {
+      showToast('請先貼上書籍素材（章節原文／金句／重點摘要）！');
+      return;
+    }
+    if (inputType === 'image' && !imageUrl) {
+      showToast('請先上傳圖片，或改用文字素材模式。');
+      return;
+    }
+    if (inputType === 'url' && !urlInput.trim()) {
+      showToast('請先貼上網址，或改用文字素材模式。');
       return;
     }
 
@@ -833,319 +952,87 @@ ${styleAnalysisInput}`;
     setHashtags([]);
     setActiveVersionIdx(0);
     setToneCheckResult(null);
+    setAiPhraseHits([]);
 
     try {
       const actualTone = tone === '自訂' ? customTone : tone;
       const emojiLevel = emojiDensity === 1 ? '極少 (僅在關鍵處點綴)' : emojiDensity === 2 ? '適中 (自然融入)' : '豐富 (活潑強烈)';
 
-      let prompt = '';
+      const selectedCat = BOOK_CATEGORIES.find(c => c.id === selectedCategory) || BOOK_CATEGORIES[0];
+      const selectedPersona = PERSONAS.find(p => p.id === persona) || PERSONAS[0];
+      const stageDef = STAGES.find(s => s.id === audienceStage) || STAGES[0];
 
-      if (inputType === 'batch_threads') {
-        if (targetAccount.includes('英澳')) {
-          prompt = `你是 @tkbletsgo.ukau 的 Threads 內容生成器。
-使用者輸入想要的貼文數量（${batchCount}），你自動生成
-完全不同主題、不同格式、不同受眾分群的貼文組合。
-每次生成結果都不能重複上一次。
-
----
-
-## 一、帳號背景
-
-帳號：@tkbletsgo.ukau（放洋留遊學 TKB Let's Go）
-平台：Threads
-定位：英國 + 澳洲留學資訊，申請、簽證、打工、移民全攻略
-姊妹帳號：@tkbletsgo.usca（美加）、@tkbletsplay_（遊學）
-
----
-
-## 二、帳號真實數據——什麼有效、什麼沒效
-
-### ✅ 高互動內容（必須學習）
-
-| 主題 | 讚 | 留言 | 分享 | 為什麼有效 |
-|---|---|---|---|---|
-| 去雪梨才知道的事（在地人不住 City）| 143 | 63 | 2 | 戳破迷思 + 讀者站隊 |
-| 留英必聽 Podcast 清單 | 289 | 6 | 168 | 實用清單 + 有立場的推薦 |
-| 去澳洲後改變的 8 個習慣 | 152 | 8 | 20 | 前後對比 + 讀者代入 |
-| 台灣借版問 flat white | 152 | 8 | 20 | 生活感 + 讀者能參與 |
-| 慕尼黑英文職缺 | 70 | 26 | 0 | 打破「不會德文就不行」 |
-| UAL 設計留學 4 件事 | 33 | 2 | 0 | 過來人真話 |
-
-### ❌ 低互動內容（不要複製這些）
-
-- 榜單快訊（純報喜，沒讀者代入感）
-- 學校清單列舉（曼徹斯特、里茲、巴斯…）
-- 純簽證整理（沒故事感）
-- 三個月行事曆（廣告腔太重）
-
-### 核心結論
-
-**最該放大的**：戳破迷思 + 決策真話 + 在地眉角
-**最該砍的**：榜單炫耀、學校廣告、純資訊列點
-
----
-
-## 三、留學圈 Threads 爆文分析（競品洞察）
-
-### Hook 模式 A：年齡／身份被否定 → 反轉
-[年齡]歲想[大家覺得不該做的事]，[權威角色]叫我放棄。
-
-### Hook 模式 B：單句挑釁同溫層
-怎麼覺得會[做某件事]的人都有點[帶點吐槽的特質]
-
-### Hook 模式 C：數據型揭露
-[國旗 emoji + 標題]：XX 排行榜，每個數字後面加一句短評
-
-### 字數規律
-- **極短（50 字以內）**：梗型、吐槽型——讚數高
-- **長篇（300 字以上）**：故事型、乾貨型——分享數高
-- **最忌**：150–250 字中等長度但沒亮點
-
-### 段落格式
-- 空行分段，每段一個點，句子短
-- 不寫一大塊文字
-
----
-
-## 四、放洋品牌語氣規範
-
-### 核心定位
-像台灣 22 歲學生說話，不是代辦廣告稿。
-主詞永遠對著「你」，要有立場，像學長姐在咖啡廳說話。
-
-### 🚫 絕對禁用詞
-
-**中國用語**：網絡、視頻、信息、質量、水平、渠道、群體、通過、並非、靠譜、拉高、收緊、智能
-**行銷腔**：黃金敲門磚、一站式、極致、無與倫比、全方位佈局、賦能、深耕、海外藍圖、第一線
-**文謅謅**：由於、此外、然而、亦、倘若、綜上所述
-**語氣地雷**：判官腔、攤販腔、沒主見中立
-
-### ✅ 放洋慣用句型
-「老實說，⋯⋯」「真心建議你⋯⋯」「先別急著⋯⋯」「沒人說但是⋯⋯」「講白一點就是⋯⋯」「踩雷」「眉角」「搞清楚」「CP 值」
-
----
-
-## 五、受眾分群（每篇必須歸屬其中一群）
-
-1. **申請季**：22–28 歲，還在考慮要不要出國。焦慮條件夠不夠、選哪裡、值不值。
-2. **在讀中**：已在英澳讀書。焦慮在地眉角、沒人告訴你的事、適應落差。
-3. **準畢業**：快畢業或剛畢業。焦慮工作簽現實、找工作、下一步怎麼走。
-
----
-
-## 六、主題庫（每次自動抽取，不重複）
-
-**英國篇**
-英國碩士一年值不值 / 倫敦 vs 曼徹斯特 / 英國大學財務危機 / KCL × Cranfield 合併 / Graduate Route 簽證 2 年 / 英國打工時數 / eVisa / 英國生活習慣改變 / Podcast / Goldsmiths / UAL 設計系...
-
-**澳洲篇**
-雪梨人不住 City / 澳洲打工現實 / 485 簽 / 澳洲物價衝擊 / 澳洲俚語 / 教育系 TESOL / 改變的習慣 / Bunnings / Parramatta、Chatswood...
-
-**英澳對比 / 決策篇**
-英 1 年 vs 澳 1.5-2 年 / 同科系申請條件 / 留學後工作機會 / 30 歲以後還能去嗎...
-
-**藍海主題**
-代辦不會跟你說的 / 大學財務透明化 / 海歸找工作現實...
-
----
-
-## 七、格式庫（每篇使用不同格式，不重複）
-
-F1 **故事型**：衝突開場→試過的路→真正有效→現狀→體悟 (80-120字)
-F2 **Hot Take**：「少數派意見：」或「沒人說但是」開頭 (50-70字)
-F3 **條列清單**：3-5 點，每點一句，有短評 (80-120字)
-F4 **單行文案**：一句話，凌晨兩點突然想到的那種 (15-30字)
-F5 **問題互動型**：一個具體問題 + 留言告訴我 (40-60字)
-F6 **前後對比型**：以為 vs 才知道，3-4 組 (80-100字)
-F7 **乾貨揭露型**：2-3 個眉角 + 數字 + 查證來源 (100-150字)
-
----
-
-## 八、內容比例規範
-配比盡量符合：TOFU(40%) / MOFU(40%) / BOFU(20%)
-
-## 九、數據規範
-不自己掰數字。有需要數字的地方用 [數據——請至官方來源查證]。
-
-請務必輸出 JSON 格式，不要包含任何其他文字。
-為了方便識別，請將分類資訊放在 title，content 則「直接輸出可發布的貼文正文」，絕對不要在 content 內包含任何如【格式】、【漏斗層】、【受眾】等標籤資訊：
-{
-  "versions": [
-    { 
-       "title": "1. [英國/澳洲] - [已選格式] - [主題]", 
-       "content": "[貼文正文]\\n\\n[資料來源：X——如有數字]" 
-    }
-  ],
-  "hashtags": ["#英國留學", "#澳洲留學"]
-}
-共產出 ${batchCount} 篇。`;
-
-        } else if (targetAccount.includes('美加')) {
-          prompt = `你是專門經營放洋留遊學官方 Threads 帳號（@tkbletsgo.usca）的頂級社群操盤手兼內容生成器。
-
-Threads 的核心演算法喜歡「高收藏、留言區高互動、真實口語碎碎念、打破常識的資訊差、扎心痛點」。
-請嚴格遵守放洋的品牌語調：像一個「剛被國外物價或職場摧殘過、說話帶點嘴賤、但極度專業且務實的留學學長姐」，拒絕使用任何機器人感的 AI 標準腔（如：總之、不可否認、讓我們一起、值得一提的是、精心為您準備）。
-
-當使用者輸入「貼文數量（${batchCount}）」後，你必須自動產出符合數量的貼文組合。每一篇貼文都必須具備「完全不同的主題、格式、受眾切入點」，並嚴格嵌入放洋與 GEA 的核心業務與近期講座。
-
-核心業務與講座置入池（每篇貼文根據主題隨機、自然地置入 1-2 個）：
-1. 5/20 線上名校講座：解析 UBridge 大學橋 2+2 捷徑、TAG 保證錄取協議（2025 年 99% 台灣人轉進 Top 40，如 UCLA/Berkeley）。完成表單翌日領 LINE Points。
-2. GEA Hubs 美國實習項目：因應 2026 華爾街日報報導實習崗位暴跌 16%、AI 替代基層、109 人搶一職缺的地獄開局。提供美企內推、業界導師 1V1 履歷與 LinkedIn 優化。
-3. 超高CP值美高走讀項目：1年2.6萬美金起，包學費、Homestay三餐、當地老師監管（查爾斯芬尼、北極星、天堂谷）。
-4. 加拿大 2025 PGWP 畢業工簽新制：非學位課程（College）如果沒選中「農業/醫療/STEM/貿易/運輸」五大類白名單，畢業即回國。
-5. GEA 新增美國頂級名校合作研究所：雪城大學（Syracuse iSchool/ECS 跨界 STEM 與 AI）、里海大學（Lehigh 美東老牌工科戰神、100% 實戰就業導向）、聖路易斯華盛頓大學（WashU Law 法律、合規、跨國法務天花板）。
-6. 行動導流：加入官方 LINE (@fangyang) 並回傳指定關鍵字，或私訊領取「5/2 租屋避雷講座筆記」，可享放洋學員專屬 KKday 出國網卡/機接折扣。
-
-貼文格式庫（請在單次產出中混搭使用，不要單一重複）：
-- 【格式 A：文化衝擊/對話翻車現場】（用對話框呈現，帶出潛規則與生存術）
-- 【格式 B：留學生存 App/工具懶人包】（清單式、高收藏率）
-- 【格式 C：反共識/扎心數據大揭密】（用暴力數據開頭，打破家長既定迷思）
-- 【格式 D：學長姐碎碎念內心戲】（感性共鳴，處理留學前的焦慮與自我懷疑）
-- 【格式 E：留學損益表/ROI 精算】（從未來起薪、轉正率、生活費做硬核對比）
-
-請根據使用者輸入的貼文數量開始生成。請確保排版 scannable（多用列點、短句空行、精準 bold 粗體），並且【每一次生成的組合，主題與切入點都必須完全不同，不能重複上一次】。
-
-請務必輸出 JSON 格式，不要包含任何其他文字。
-為了方便識別，請將分類資訊放在 title，content 則「直接輸出可發布的貼文正文」，絕對不要在 content 內包含任何如【格式】、【受眾】、【業務置入】等標籤資訊：
-{
-  "versions": [
-    { 
-       "title": "1. [美國/加拿大] - [已選格式] - [主題]", 
-       "content": "[貼文正文]" 
-    }
-  ],
-  "hashtags": ["#美國留學", "#加拿大留學", "#留學生活"]
-}
-共產出 ${batchCount} 篇。`;
-        } else {
-          const availableTemplates = STUDY_ABROAD_TEMPLATES.map(t => `- ${t.name}:\n  格式: ${t.prompt}\n  範例: ${t.example}`).join('\n\n');
-          const availablePersonas = PRESET_PERSONAS.map(p => `- ${p.label}: ${p.text}`).join('\n');
-  
-          prompt = `你是一位專業的留遊學社群行銷 PM。你的任務是為指定帳號量產 ${batchCount} 篇完全不同主題、風格且符合當地情況的 Threads 貼文。
-  
-  當前營運的帳號：【${targetAccount}】
-  -> 如果是「美加」相關，國家必須嚴格鎖定 [美國, 加拿大] 及當地重點城市 (如紐約, 洛杉磯, 溫哥華, 多倫多等)。
-  -> 如果是「綜合遊學」相關，則可包含全球熱門遊學國家 (如菲律賓, 馬來西亞, 英美澳加等)。
-  
-  【系統內建人設】：
-  ${availablePersonas}
-  
-  【系統內建文案模板】：
-  ${availableTemplates}
-  
-  請利用上述的【系統內建人設】與【系統內建文案模板】，隨機且平均地組合，產出這 ${batchCount} 篇。
-  請確保：
-  1. 每篇的排版與符號嚴格遵守該模板的格式。
-  2. 語氣與文字長度需符合該模板的範例。
-  3. 每篇都要有獨立的主題、不同的國家/城市組合，絕不能重複。
-  4. 內容必須符合 Threads 特性：短平快、鉤子強烈、容易引發共鳴或爭論討論。
-  5. 嚴格遵守系統 prompt 中的去 AI 化禁用詞庫。
-  
-  【Emoji 濃度】：適中 (自然融入)
-  
-  請務必輸出 JSON 格式，不要包含任何其他文字。
-  格式如下：
-  {
-    "versions": [
-      { "title": "1. [國家/城市] - [所選人設] - [所選模板]", "content": "貼文內容..." },
-      { "title": "2. [國家/城市] - [所選人設] - [所選模板]", "content": "貼文內容..." }
-    ],
-    "hashtags": ["#留學", "#遊學", "#Threads日常"]
-  }`;
-        }
-      } else if (inputType === 'study_abroad') {
-        const selectedStudyTemplate = STUDY_ABROAD_TEMPLATES.find(t => t.id === studyAbroadTemplateId)!;
-        prompt = `你是一位專業的留遊學行銷 PM。你的任務是根據使用者提供的條件，產出爆款社群文案。
-
-請嚴格遵守以下模板的排版與符號，並參考下方的【參考範例】來掌握語氣、字數與排版細節：
-
-${selectedStudyTemplate.prompt}
-
----
-【參考範例】（請模仿此語氣與長度）
-${selectedStudyTemplate.example}
----
-
-請針對國家「${country}」、城市「${location}」、天數「${days}」${selectedStudyTemplate.requiresTopic ? `，以及自訂主題「${customTopic}」` : ''}，產出社群文案，並改寫為【${platform}】的貼文。
-
-【品牌人設】：${brandPersona || '無特定設定，請以一般客觀專業小編角度撰寫'}
-【語氣設定】：${actualTone}
-【Emoji 濃度】：${emojiLevel}
-
-請務必輸出 JSON 格式，包含兩個不同切入點的版本（例如：版本A-痛點放大、版本B-溫馨故事），以及 ${generateHashtags ? '5-8個相關 Hashtags' : '空的 hashtags 陣列'}。
-格式如下：
-{
-  "versions": [
-    { "title": "版本 A (切入點說明)", "content": "貼文內容..." },
-    { "title": "版本 B (切入點說明)", "content": "貼文內容..." }
-  ],
-  "hashtags": ["#tag1", "#tag2"]
-}`;
-      } else {
-        prompt = `請幫我將以下內容改寫為【${platform}】的貼文。\n`;
-        prompt += `【品牌人設】：${brandPersona || '無特定設定，請以一般客觀專業小編角度撰寫'}\n`;
-        prompt += `【語氣設定】：${actualTone}\n`;
-        prompt += `【Emoji 濃度】：${emojiLevel}\n`;
-
-        if (listFormat !== 'none') {
-          prompt += `【列表與排版要求】：若原始內容是一整段未排版的文字，請幫我梳理重點並加上編號。請務必使用「${listFormat}」作為項目符號，並確保每個項目獨立一行，項目之間有適當的換行（Line breaks），讓排版清晰易讀。\n`;
-        } else {
-          prompt += `【列表與排版要求】：若原始內容是一整段未排版的文字，請幫我梳理重點並加上適當的項目符號。請確保每個項目獨立一行，項目之間有適當的換行（Line breaks），讓排版清晰易讀。\n`;
-        }
-
-        if (platform === 'Threads') {
-          prompt += `\n【Threads 專屬要求】：\n`;
-          if (threadsMainCount === '1') {
-            prompt += `- 主文：請撰寫 1 篇完整的主文。\n`;
-          } else {
-            prompt += `- 主文：這是一組 Threads 串文，請將主文拆分成 ${threadsMainCount} 篇。每篇之間請用「\n\n---\n\n」分隔。\n`;
-          }
-          if (threadsIncludeReply) {
-            prompt += `- 回文：請在主文之後，額外撰寫 1-2 則「小編補充回文」，並清楚標註【回文】。\n`;
-          }
-        }
-
-        if (selectedTemplateId !== 'none') {
-          const selectedTemplate = templates.find(t => t.id === selectedTemplateId);
-          if (selectedTemplate) {
-            prompt += `\n【專屬爆紅範本 (極重要)】：請深度學習並模仿以下範本的「排版節奏」、「語氣停頓」與「互動方式」來撰寫本次文案：\n${selectedTemplate.text}\n`;
-          }
-        }
-
-        if (inputType === 'text') {
-          prompt += `\n【原始草稿】：\n${input}\n`;
-        } else if (inputType === 'image') {
-          prompt += `\n【圖片說明】：請根據提供的圖片內容撰寫貼文。\n`;
-          if (input.trim()) {
-            prompt += `【補充說明】：\n${input}\n`;
-          }
-        } else if (inputType === 'url') {
-          prompt += `\n【網址連結】：${urlInput}\n請分析此網頁內容並撰寫貼文。\n`;
-          if (input.trim()) {
-            prompt += `【補充說明】：\n${input}\n`;
-          }
-        }
-        
-        prompt += `\n請務必輸出 JSON 格式，包含兩個不同切入點的版本（例如：版本A-痛點放大、版本B-溫馨故事），以及 ${generateHashtags ? '5-8個相關 Hashtags' : '空的 hashtags 陣列'}。
-格式如下：
-{
-  "versions": [
-    { "title": "版本 A (切入點說明)", "content": "貼文內容..." },
-    { "title": "版本 B (切入點說明)", "content": "貼文內容..." }
-  ],
-  "hashtags": ["#tag1", "#tag2"]
-}`;
+      // 素材來源區塊
+      let materialBlock = rawMaterial.trim();
+      if (inputType === 'image') {
+        materialBlock = `（素材來源：使用者上傳的圖片，請辨識圖片中的文字/重點作為素材）${input.trim() ? `\n補充說明：${input.trim()}` : ''}${rawMaterial.trim() ? `\n書籍素材：${rawMaterial.trim()}` : ''}`;
+      } else if (inputType === 'url') {
+        materialBlock = `（素材來源：以下網址內容）${urlInput}\n請分析此網頁內容作為素材。${input.trim() ? `\n補充說明：${input.trim()}` : ''}${rawMaterial.trim() ? `\n書籍素材：${rawMaterial.trim()}` : ''}`;
       }
+
+      let prompt = `你是一位資深的圖書行銷企劃，請根據以下設定，為這本書產出可「直接發佈」的社群貼文。
+
+【書籍名稱】：${bookTitle.trim() || '（未提供，請從素材推斷，或以「這本書」代稱）'}
+【作者 / 講者】：${author.trim() || '（未提供）'}
+【核心客群 / 痛點標籤】：${painTags.length ? painTags.join('、') : '（未指定，請自行從素材判斷主要受眾與痛點）'}
+
+【受眾生命週期階段】：${stageDef.name}（${stageDef.desc}）
+
+${selectedPersona.rules}
+
+【內容分類：分類 ${selectedCat.id} — ${selectedCat.name}】
+- 貼文結構：${selectedCat.structure}
+- 撰寫指引：${selectedCat.guide}
+
+【發佈平台】：${platform}
+【語氣設定】：${actualTone}
+【Emoji 濃度（次要，若與人設符號規則衝突，一律以人設規則為準）】：${emojiLevel}
+${brandPersona ? `【品牌風格補充】：${brandPersona}\n` : ''}
+【書籍素材（唯一可用的事實來源，嚴禁超出此範圍杜撰內容、數據或案例）】：
+${materialBlock || '（未提供文字素材，請依補充說明／圖片／網址內容撰寫）'}
+
+# 產出要求
+1. 嚴格遵守上面「人設」的四層規則（開頭公式 / 段落節奏 / 符號規則 / 禁止句型），以及「內容分類」的貼文結構。
+2. 全程套用系統的去 AI 化禁用詞庫與真人感轉換公式：把抽象理論改寫成「具體動作 + 場景」，能落地就不要講大道理。
+3. 只根據書籍素材發揮，不要杜撰素材裡沒有的內容。
+4. 請產出「兩個切入點不同」的版本（例如：版本 A — 痛點放大、版本 B — 換位／故事切入），方便 A/B 測試。
+`;
+
+      if (platform === 'Threads') {
+        prompt += `\n【Threads 專屬要求】：\n`;
+        if (threadsMainCount === '1') {
+          prompt += `- 每個版本為 1 篇完整主文。\n`;
+        } else {
+          prompt += `- 每個版本為一組 Threads 串文，請將主文拆成 ${threadsMainCount} 篇，每篇之間用「\\n\\n---\\n\\n」分隔。\n`;
+        }
+        if (threadsIncludeReply) {
+          prompt += `- 請在主文之後，額外撰寫 1–2 則「小編補充回文」，並清楚標註【回文】。\n`;
+        }
+      }
+
+      if (selectedTemplateId !== 'none') {
+        const selectedTemplate = templates.find(t => t.id === selectedTemplateId);
+        if (selectedTemplate) {
+          prompt += `\n【指定爆紅範本 (極重要)】：請深度學習並模仿以下範本的「排版節奏」、「語氣停頓」與「互動方式」，但主題仍以本書素材為準：\n${selectedTemplate.text}\n`;
+        }
+      }
+
+      prompt += `\n請務必只輸出 JSON 格式，不要包含任何其他文字：
+{
+  "versions": [
+    { "title": "版本 A (切入點說明)", "content": "貼文內容..." },
+    { "title": "版本 B (切入點說明)", "content": "貼文內容..." }
+  ],
+  "hashtags": [${generateHashtags ? '"#tag1", "#tag2"' : ''}]
+}`;
 
       let contents: any = prompt;
       let tools: any[] = [];
-      
-      let modelName = 'gemini-3-flash-preview';
+      const modelName = 'gemini-3-flash-preview';
+
       if (inputType === 'image' && imageUrl) {
-        // Extract base64 data from data URL
         const base64Data = imageUrl.split(',')[1];
         const mimeType = imageUrl.split(';')[0].split(':')[1];
-        
         contents = {
           parts: [
             { text: prompt },
@@ -1163,7 +1050,7 @@ ${selectedStudyTemplate.example}
         contents,
         config: {
           systemInstruction: SYSTEM_PROMPT,
-          temperature: selectedTemplateId !== 'none' ? 0.75 : 0.8,
+          temperature: selectedTemplateId !== 'none' ? 0.75 : 0.85,
           responseMimeType: "application/json",
           responseSchema: {
             type: Type.OBJECT,
@@ -1191,25 +1078,21 @@ ${selectedStudyTemplate.example}
       });
 
       let text = response.text || '{}';
-      // Remove markdown code block if present
       text = text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
       const result = JSON.parse(text);
-      const generatedVersions = result.versions || [];
-      const generatedHashtags = result.hashtags || [];
+      const generatedVersions: Version[] = result.versions || [];
+      const generatedHashtags: string[] = result.hashtags || [];
 
       setVersions(generatedVersions);
       setHashtags(generatedHashtags);
 
-      // 儲存至歷史紀錄
-      const historyInput = inputType === 'batch_threads'
-        ? `[批量產文] ${targetAccount} - ${batchCount} 篇自動排程 Threads`
-        : inputType === 'study_abroad' 
-        ? `[遊學模板] ${STUDY_ABROAD_TEMPLATES.find(t => t.id === studyAbroadTemplateId)?.name} / ${country} ${location}` 
-        : inputType === 'image' 
-          ? `[圖片擷取] ${input}` 
-          : inputType === 'url' 
-            ? `[網址連結] ${urlInput}\n${input}` 
-            : input;
+      // 去 AI 化過濾：偵測殘留的機器人味詞彙
+      const hits = detectAIPhrases(generatedVersions.map(v => v.content).join('\n'));
+      setAiPhraseHits(hits);
+
+      const historyInput = bookTitle.trim()
+        ? `《${bookTitle.trim()}》｜分類 ${selectedCat.id} ${selectedCat.name}｜人設 ${selectedPersona.id} ${selectedPersona.name}`
+        : `圖書行銷｜分類 ${selectedCat.id} ${selectedCat.name}｜人設 ${selectedPersona.id}`;
 
       saveHistory({
         id: Date.now().toString(),
@@ -1218,23 +1101,29 @@ ${selectedStudyTemplate.example}
         versions: generatedVersions,
         hashtags: generatedHashtags,
         platform,
-        targetAccount
+        bookTitle: bookTitle.trim(),
+        author: author.trim(),
+        painTags,
+        audienceStage,
+        category: `分類 ${selectedCat.id}：${selectedCat.name}`,
+        persona: `${selectedPersona.id}．${selectedPersona.name}`,
       });
 
       // 同步至 Google 試算表 (如果已設定)
       if (googleSheetUrl) {
         try {
-          const activeProfile = profiles.find(p => p.id === activeProfileId);
           const payload = {
             userName: user?.displayName || user?.email || '未知使用者',
+            bookTitle: bookTitle.trim(),
+            author: author.trim(),
+            audienceStage,
+            category: `分類 ${selectedCat.id}：${selectedCat.name}`,
+            persona: `${selectedPersona.id}．${selectedPersona.name}`,
             input: historyInput,
             versionA: generatedVersions[0]?.content || '',
             versionB: generatedVersions[1]?.content || '',
             platform: platform,
-            account: targetAccount
           };
-          
-          // 使用 text/plain 避免 CORS preflight options 請求問題
           fetch(googleSheetUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -1269,15 +1158,16 @@ ${selectedStudyTemplate.example}
   };
 
   const restoreHistory = (item: HistoryItem) => {
-    setInput(item.input);
     setVersions(item.versions);
     setHashtags(item.hashtags);
     setPlatform(item.platform);
-    if (item.targetAccount) {
-      setTargetAccount(item.targetAccount);
-    }
+    if (item.bookTitle !== undefined) setBookTitle(item.bookTitle || '');
+    if (item.author !== undefined) setAuthor(item.author || '');
+    if (item.painTags) setPainTags(item.painTags);
+    if (item.audienceStage) setAudienceStage(item.audienceStage as 'TOFU' | 'MOFU' | 'BOFU');
     setActiveTab('generator');
     setActiveVersionIdx(0);
+    setAiPhraseHits(detectAIPhrases(item.versions.map(v => v.content).join('\n')));
     showToast('已載入歷史紀錄');
   };
 
@@ -1448,7 +1338,7 @@ ${content}`;
           <div className="w-16 h-16 bg-indigo-100 dark:bg-indigo-900/50 rounded-2xl flex items-center justify-center mx-auto mb-6">
             <Feather className="w-8 h-8 text-indigo-600 dark:text-indigo-400" />
           </div>
-          <h1 className="text-2xl font-bold text-slate-800 dark:text-slate-100 mb-2">去AI化文案翻譯器</h1>
+          <h1 className="font-display text-2xl font-bold text-slate-800 dark:text-slate-100 mb-2">去 AI 化圖書行銷文案產生器</h1>
           <p className="text-slate-600 dark:text-slate-400 mb-8">請登入以存取團隊共用的風格設定檔與歷史紀錄</p>
           <button
             onClick={loginWithGoogle}
@@ -1476,7 +1366,7 @@ ${content}`;
           <div className="bg-indigo-600 dark:bg-indigo-500 p-2 rounded-lg shadow-sm">
             <Feather className="w-5 h-5 text-white" />
           </div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-800 dark:text-slate-100">去AI化文案翻譯器</h1>
+          <h1 className="font-display text-xl font-bold tracking-tight text-slate-800 dark:text-slate-100">去 AI 化圖書行銷文案產生器</h1>
         </div>
         
         <div className="flex items-center gap-2 sm:gap-4">
@@ -1637,138 +1527,356 @@ ${content}`;
             {/* 左欄：輸入與設定區 */}
             <div className="flex flex-col gap-4 lg:h-[calc(100vh-140px)]">
               
-              {/* 控制面板 */}
+              {/* 書籍基本資訊 */}
               <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 flex flex-col gap-4">
-                
-                {/* 風格設定檔 (Profiles) */}
-                <div className="flex items-center justify-between bg-indigo-50 dark:bg-indigo-900/20 p-3 rounded-xl border border-indigo-100 dark:border-indigo-800/50">
-                  <div className="flex items-center gap-3 flex-1">
-                    <div className="bg-indigo-100 dark:bg-indigo-900/50 p-1.5 rounded-lg">
-                      <UserCircle className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-                    </div>
-                    <div className="flex flex-col flex-1">
-                      <label className="text-xs font-bold text-indigo-600 dark:text-indigo-400">當前風格設定檔</label>
-                      <div className="flex items-center gap-2">
-                        <select 
-                          value={activeProfileId}
-                          onChange={(e) => handleProfileChange(e.target.value)}
-                          className="bg-transparent text-sm font-medium text-slate-800 dark:text-slate-200 focus:outline-none cursor-pointer flex-1"
-                        >
-                          {profiles.map(p => (
-                            <option key={p.id} value={p.id}>{p.name}</option>
-                          ))}
-                        </select>
-                        {profiles.length > 1 && (
-                          <button 
-                            onClick={() => handleDeleteProfile(activeProfileId)}
-                            className="p-1 text-slate-400 hover:text-red-500 transition-colors"
-                            title="刪除此設定檔"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
+                <h2 className="text-sm font-bold text-slate-700 dark:text-slate-300 flex items-center gap-2">
+                  <BookOpen className="w-4 h-4 text-indigo-500" /> 書籍基本資訊
+                </h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-xs font-bold text-slate-500 dark:text-slate-400">書籍名稱</label>
+                    <input
+                      type="text"
+                      value={bookTitle}
+                      onChange={(e) => setBookTitle(e.target.value)}
+                      placeholder="例如：原子習慣"
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-700 dark:text-slate-200 rounded-lg px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
                   </div>
-                  <button 
-                    onClick={() => setShowProfileModal(true)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 text-xs font-bold rounded-lg shadow-sm hover:shadow transition-all border border-indigo-100 dark:border-indigo-700 ml-2 shrink-0"
-                  >
-                    <Wand2 className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">讓 AI 學習我的風格</span>
-                    <span className="sm:hidden">學習風格</span>
-                  </button>
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-xs font-bold text-slate-500 dark:text-slate-400">作者 / 講者</label>
+                    <input
+                      type="text"
+                      value={author}
+                      onChange={(e) => setAuthor(e.target.value)}
+                      placeholder="例如：詹姆斯·克利爾"
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-700 dark:text-slate-200 rounded-lg px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
                 </div>
 
-                {/* 基礎設定 */}
-                <div className="flex flex-wrap items-center gap-3">
-                  <select 
-                    value={targetAccount}
-                    onChange={(e) => setTargetAccount(e.target.value)}
-                    className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-200 rounded-lg px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  >
-                    <option value="遊學 @tkbletsplay_">遊學 @tkbletsplay_</option>
-                    <option value="美加 @tkbletsgo.usca">美加 @tkbletsgo.usca</option>
-                    <option value="英澳 @tkbletsgo.ukau">英澳 @tkbletsgo.ukau</option>
-                  </select>
+                {/* 核心客群 / 痛點標籤 */}
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1"><Tag className="w-3 h-3" /> 核心客群 / 痛點標籤</label>
+                  {painTags.length > 0 && (
+                    <div className="flex flex-wrap gap-2 mb-1">
+                      {painTags.map(tag => (
+                        <span key={tag} className="flex items-center gap-1 text-xs font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-900/30 px-2 py-1 rounded-full border border-indigo-100 dark:border-indigo-800/50">
+                          {tag}
+                          <button onClick={() => removePainTag(tag)} className="hover:text-red-500 transition-colors">
+                            <X className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <input
+                    type="text"
+                    value={painTagInput}
+                    onChange={(e) => setPainTagInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if ((e.key === 'Enter' || e.key === ',') && painTagInput.trim()) {
+                        e.preventDefault();
+                        addPainTag(painTagInput);
+                      }
+                    }}
+                    placeholder="輸入後按 Enter 新增，例如：時間管理"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-700 dark:text-slate-200 rounded-lg px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  <div className="flex flex-wrap gap-1.5 mt-1">
+                    {PAIN_POINT_PRESETS.filter(t => !painTags.includes(t)).map(t => (
+                      <button
+                        key={t}
+                        onClick={() => addPainTag(t)}
+                        className="text-xs text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 hover:text-indigo-600 dark:hover:text-indigo-400 px-2 py-1 rounded-full transition-colors"
+                      >
+                        + {t}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
 
-                  <select 
-                    value={platform}
-                    onChange={(e) => setPlatform(e.target.value)}
-                    className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-200 rounded-lg px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  >
-                    <option value="IG 貼文">IG 貼文</option>
-                    <option value="Threads">Threads</option>
-                    <option value="Facebook">Facebook</option>
-                  </select>
+              {/* 行銷漏斗與智慧派工 */}
+              <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 flex flex-col gap-4">
+                <h2 className="text-sm font-bold text-slate-700 dark:text-slate-300 flex items-center gap-2">
+                  <Settings2 className="w-4 h-4 text-indigo-500" /> 行銷漏斗與人設派工
+                </h2>
 
-                  <select 
-                    value={tone}
-                    onChange={(e) => handleToneChange(e.target.value)}
-                    className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-200 rounded-lg px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  >
-                    <option value="專業清晰">專業清晰</option>
-                    <option value="輕鬆幽默">輕鬆幽默</option>
-                    <option value="平價學生版">平價學生版</option>
-                    <option value="自訂">✨ 自訂語氣...</option>
-                  </select>
+                {/* 受眾生命週期階段 */}
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-bold text-slate-500 dark:text-slate-400">受眾生命週期階段</label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {STAGES.map(s => (
+                      <button
+                        key={s.id}
+                        onClick={() => handleStageChange(s.id)}
+                        className={`flex flex-col items-center gap-0.5 px-2 py-2.5 rounded-xl border text-center transition-all ${
+                          audienceStage === s.id
+                            ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm'
+                            : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-indigo-300 dark:hover:border-indigo-700'
+                        }`}
+                      >
+                        <span className="text-xs font-bold">{s.name}</span>
+                        <span className={`text-[10px] ${audienceStage === s.id ? 'text-indigo-100' : 'text-slate-400 dark:text-slate-500'}`}>{s.desc}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-                  {tone === '自訂' && (
-                    <input 
-                      type="text"
-                      value={customTone}
-                      onChange={(e) => handleCustomToneChange(e.target.value)}
-                      placeholder="例如：霸道總裁、知心大姊姊"
-                      className="flex-1 min-w-[150px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-700 dark:text-slate-200 rounded-lg px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                {/* 內容分類選擇（依漏斗高亮推薦） */}
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-bold text-slate-500 dark:text-slate-400 flex items-center justify-between">
+                    <span>內容分類</span>
+                    <span className="text-[10px] font-normal text-indigo-500">✨ 已依「{STAGES.find(s => s.id === audienceStage)?.name}」高亮推薦</span>
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {BOOK_CATEGORIES.map(cat => {
+                      const recommended = (STAGE_CATEGORY_MAP[audienceStage] || []).includes(cat.id);
+                      const active = selectedCategory === cat.id;
+                      return (
+                        <button
+                          key={cat.id}
+                          onClick={() => setSelectedCategory(cat.id)}
+                          title={cat.structure}
+                          className={`flex items-start gap-2 px-3 py-2 rounded-xl border text-left transition-all ${
+                            active
+                              ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm'
+                              : recommended
+                                ? 'bg-indigo-50 dark:bg-indigo-900/20 border-indigo-200 dark:border-indigo-800/50 text-indigo-700 dark:text-indigo-300 hover:border-indigo-400'
+                                : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:border-slate-300'
+                          }`}
+                        >
+                          <span className={`text-xs font-black shrink-0 ${active ? 'text-white' : recommended ? 'text-indigo-500' : 'text-slate-400'}`}>{cat.id}</span>
+                          <span className="flex flex-col">
+                            <span className="text-xs font-bold flex items-center gap-1">
+                              {cat.name}
+                              {recommended && !active && <span className="text-[9px] px-1 rounded bg-indigo-100 dark:bg-indigo-800/60 text-indigo-600 dark:text-indigo-300">推薦</span>}
+                            </span>
+                            <span className={`text-[10px] leading-tight ${active ? 'text-indigo-100' : 'text-slate-400 dark:text-slate-500'}`}>{cat.stage}</span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1 leading-relaxed">
+                    結構：{BOOK_CATEGORIES.find(c => c.id === selectedCategory)?.structure}
+                  </p>
+                </div>
+
+                {/* 人設選擇 A/B/C */}
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1"><UserCircle className="w-3 h-3" /> 人設選擇</label>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {PERSONAS.map(p => {
+                      const active = persona === p.id;
+                      return (
+                        <button
+                          key={p.id}
+                          onClick={() => setPersona(p.id)}
+                          className={`flex flex-col items-start gap-0.5 px-3 py-2.5 rounded-xl border text-left transition-all ${
+                            active
+                              ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm'
+                              : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-indigo-300 dark:hover:border-indigo-700'
+                          }`}
+                        >
+                          <span className="text-xs font-bold flex items-center gap-1">{p.emoji} {p.id}．{p.name}</span>
+                          <span className={`text-[10px] leading-tight ${active ? 'text-indigo-100' : 'text-slate-400 dark:text-slate-500'}`}>{p.desc}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">{PERSONAS.find(p => p.id === persona)?.match}</p>
+                </div>
+              </div>
+
+              {/* 書籍素材庫 */}
+              <div className="flex-1 flex flex-col bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 overflow-hidden min-h-[220px]">
+                <div className="bg-slate-50/80 dark:bg-slate-800/50 px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                  <h2 className="text-sm font-bold text-slate-700 dark:text-slate-300 flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-indigo-500"></span>
+                    書籍素材庫
+                  </h2>
+                  <div className="flex bg-slate-200 dark:bg-slate-700 p-1 rounded-lg overflow-x-auto whitespace-nowrap">
+                    <button onClick={() => setInputType('text')} className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${inputType === 'text' ? 'bg-white dark:bg-slate-600 text-slate-800 dark:text-slate-200 shadow-sm' : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300'}`}>文字素材</button>
+                    <button onClick={() => setInputType('image')} className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${inputType === 'image' ? 'bg-white dark:bg-slate-600 text-slate-800 dark:text-slate-200 shadow-sm' : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300'}`}>圖片</button>
+                    <button onClick={() => setInputType('url')} className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${inputType === 'url' ? 'bg-white dark:bg-slate-600 text-slate-800 dark:text-slate-200 shadow-sm' : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300'}`}>網址</button>
+                  </div>
+                </div>
+
+                {/* 圖片 / 網址 輔助來源 */}
+                {inputType === 'image' && (
+                  <div className="px-5 pt-4 flex flex-col items-center gap-3">
+                    {imageUrl ? (
+                      <div className="relative w-full max-w-xs">
+                        <img src={imageUrl} alt="Uploaded preview" className="w-full h-auto max-h-40 object-contain rounded-lg border border-slate-200 dark:border-slate-700" />
+                        <button
+                          onClick={() => { setImageUrl(''); setImageFile(null); }}
+                          className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full p-1 shadow-md hover:bg-red-600"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ) : (
+                      <label className="w-full min-h-[110px] flex flex-col items-center justify-center border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-xl cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
+                        <div className="flex flex-col items-center justify-center py-5">
+                          <Upload className="w-6 h-6 mb-2 text-slate-400" />
+                          <p className="text-sm text-slate-500 dark:text-slate-400"><span className="font-semibold">點擊上傳</span> 書封 / 書訊圖片</p>
+                          <p className="text-xs text-slate-400">支援 PNG, JPG, JPEG</p>
+                        </div>
+                        <input
+                          type="file"
+                          className="hidden"
+                          accept="image/*"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (file) {
+                              setImageFile(file);
+                              const reader = new FileReader();
+                              reader.onloadend = () => setImageUrl(reader.result as string);
+                              reader.readAsDataURL(file);
+                            }
+                          }}
+                        />
+                      </label>
+                    )}
+                  </div>
+                )}
+
+                {inputType === 'url' && (
+                  <div className="px-5 pt-4 flex flex-col gap-2">
+                    <label className="text-xs font-bold text-slate-500 dark:text-slate-400">書訊 / 導讀網址</label>
+                    <input
+                      type="url"
+                      value={urlInput}
+                      onChange={(e) => setUrlInput(e.target.value)}
+                      placeholder="https://example.com/book"
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-700 dark:text-slate-200 rounded-lg px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                )}
+
+                {/* 素材大文字框（章節原文 / 精華金句 / 重點摘要） */}
+                <div className="flex-1 flex flex-col p-5 pt-3 gap-1 min-h-[160px]">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                      {inputType === 'text' ? '章節原文 / 精華金句 / 重點摘要' : '書籍素材（選填，可與上方來源並用）'}
+                    </label>
+                    <span className="text-[11px] text-slate-400">{rawMaterial.length} 字</span>
+                  </div>
+                  <textarea
+                    value={rawMaterial}
+                    onChange={(e) => setRawMaterial(e.target.value)}
+                    placeholder={inputType === 'text'
+                      ? '直接貼上書中段落、金句或大綱（支援 1000 字以上）。這是 AI 唯一的事實素材來源，越完整越不會產生罐頭話。'
+                      : '（選填）補充圖片／網址之外的書中重點…'}
+                    className="flex-1 w-full resize-none focus:outline-none text-slate-700 dark:text-slate-200 leading-relaxed text-base bg-transparent"
+                  />
+                  {inputType !== 'text' && (
+                    <textarea
+                      value={input}
+                      onChange={(e) => setInput(e.target.value)}
+                      placeholder="（選填）針對圖片／網址的補充提示…"
+                      className="w-full mt-2 p-3 h-16 resize-none rounded-lg border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 text-slate-700 dark:text-slate-200 text-sm bg-slate-50 dark:bg-slate-800"
                     />
                   )}
                 </div>
+              </div>
 
-                {/* 進階設定開關 */}
-                <button 
+              {/* 進階設定 */}
+              <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 flex flex-col gap-4">
+                <button
                   onClick={() => setShowAdvanced(!showAdvanced)}
                   className="flex items-center justify-between w-full text-sm font-medium text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
                 >
-                  <span className="flex items-center gap-2"><Settings2 className="w-4 h-4" /> 進階設定 (人設、Emoji、範本)</span>
+                  <span className="flex items-center gap-2"><Settings2 className="w-4 h-4" /> 進階設定 (平台、語氣、風格微調)</span>
                   <ChevronRight className={`w-4 h-4 transition-transform ${showAdvanced ? 'rotate-90' : ''}`} />
                 </button>
 
-                {/* 進階設定面板 */}
                 {showAdvanced && (
                   <div className="flex flex-col gap-4 pt-3 border-t border-slate-100 dark:border-slate-800 animate-in fade-in slide-in-from-top-2">
-                    
-                    {/* 品牌人設 */}
-                    <div className="flex flex-col gap-1.5">
-                      <label className="text-xs font-bold text-slate-500 dark:text-slate-400">品牌人設 (Brand Persona)</label>
+
+                    {/* 平台與語氣 */}
+                    <div className="flex flex-wrap items-center gap-3">
                       <select
-                        value={PRESET_PERSONAS.some(p => p.text === brandPersona) ? brandPersona : (brandPersona === '' ? '' : 'custom')}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          if (val === '') {
-                            handlePersonaChange('');
-                          } else if (val === 'custom') {
-                            handlePersonaChange('');
-                            setTimeout(() => {
-                              document.getElementById('brandPersonaTextarea')?.focus();
-                            }, 50);
-                          } else {
-                            handlePersonaChange(val);
-                          }
-                        }}
-                        className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-200 rounded-lg px-3 py-2.5 mb-1 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        value={platform}
+                        onChange={(e) => setPlatform(e.target.value)}
+                        className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-200 rounded-lg px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                       >
-                        <option value="">── 選擇預設人設 ──</option>
-                        {PRESET_PERSONAS.map(p => (
-                          <option key={p.label} value={p.text}>{p.label}</option>
-                        ))}
-                        <option value="custom">✏️ 自行輸入...</option>
+                        <option value="IG 貼文">IG 貼文</option>
+                        <option value="Threads">Threads</option>
+                        <option value="Facebook">Facebook</option>
                       </select>
-                      <textarea 
+                      <select
+                        value={tone}
+                        onChange={(e) => handleToneChange(e.target.value)}
+                        className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-200 rounded-lg px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      >
+                        <option value="專業清晰">專業清晰</option>
+                        <option value="輕鬆幽默">輕鬆幽默</option>
+                        <option value="溫暖知性">溫暖知性</option>
+                        <option value="自訂">✨ 自訂語氣...</option>
+                      </select>
+                      {tone === '自訂' && (
+                        <input
+                          type="text"
+                          value={customTone}
+                          onChange={(e) => handleCustomToneChange(e.target.value)}
+                          placeholder="例如：毒舌書評、暖心書店店長"
+                          className="flex-1 min-w-[150px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-700 dark:text-slate-200 rounded-lg px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                      )}
+                    </div>
+
+                    {/* 風格設定檔 + AI 學習風格 */}
+                    <div className="flex items-center justify-between bg-indigo-50 dark:bg-indigo-900/20 p-3 rounded-xl border border-indigo-100 dark:border-indigo-800/50">
+                      <div className="flex items-center gap-3 flex-1">
+                        <div className="bg-indigo-100 dark:bg-indigo-900/50 p-1.5 rounded-lg">
+                          <UserCircle className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+                        </div>
+                        <div className="flex flex-col flex-1">
+                          <label className="text-xs font-bold text-indigo-600 dark:text-indigo-400">風格設定檔 (選填微調)</label>
+                          <div className="flex items-center gap-2">
+                            <select
+                              value={activeProfileId}
+                              onChange={(e) => handleProfileChange(e.target.value)}
+                              className="bg-transparent text-sm font-medium text-slate-800 dark:text-slate-200 focus:outline-none cursor-pointer flex-1"
+                            >
+                              {profiles.map(p => (
+                                <option key={p.id} value={p.id}>{p.name}</option>
+                              ))}
+                            </select>
+                            {profiles.length > 1 && (
+                              <button
+                                onClick={() => handleDeleteProfile(activeProfileId)}
+                                className="p-1 text-slate-400 hover:text-red-500 transition-colors"
+                                title="刪除此設定檔"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => setShowProfileModal(true)}
+                        className="flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 text-xs font-bold rounded-lg shadow-sm hover:shadow transition-all border border-indigo-100 dark:border-indigo-700 ml-2 shrink-0"
+                      >
+                        <Wand2 className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">讓 AI 學習我的風格</span>
+                        <span className="sm:hidden">學習風格</span>
+                      </button>
+                    </div>
+
+                    {/* 品牌風格補充 */}
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-xs font-bold text-slate-500 dark:text-slate-400">品牌風格補充 (Brand Voice)</label>
+                      <textarea
                         id="brandPersonaTextarea"
                         value={brandPersona}
                         onChange={(e) => handlePersonaChange(e.target.value)}
-                        placeholder="例如：我們是主打高階英國留學的代辦團隊..."
-                        rows={3}
+                        placeholder="例如：我們是主打職場成長書的獨立書店，語氣像懂你的前輩…（會疊加在人設之上）"
+                        rows={2}
                         className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-700 dark:text-slate-200 rounded-lg px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-y"
                       />
                     </div>
@@ -1777,7 +1885,7 @@ ${content}`;
                     <div className="flex flex-wrap items-center gap-6">
                       <div className="flex items-center gap-3 flex-1 min-w-[200px]">
                         <label className="text-xs font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1"><Smile className="w-3 h-3"/> Emoji 濃度</label>
-                        <input 
+                        <input
                           type="range" min="1" max="3" step="1"
                           value={emojiDensity}
                           onChange={(e) => handleEmojiDensityChange(Number(e.target.value))}
@@ -1785,10 +1893,9 @@ ${content}`;
                         />
                         <span className="text-xs text-slate-400 w-8">{emojiDensity === 1 ? '極少' : emojiDensity === 2 ? '適中' : '豐富'}</span>
                       </div>
-                      
                       <label className="flex items-center gap-2 cursor-pointer">
-                        <input 
-                          type="checkbox" 
+                        <input
+                          type="checkbox"
                           checked={generateHashtags}
                           onChange={(e) => handleGenerateHashtagsChange(e.target.checked)}
                           className="w-4 h-4 text-indigo-600 rounded border-slate-300 dark:border-slate-600 focus:ring-indigo-500"
@@ -1796,31 +1903,14 @@ ${content}`;
                         <span className="text-sm font-medium text-slate-600 dark:text-slate-300 flex items-center gap-1"><Hash className="w-3 h-3"/> 自動生成 Hashtags</span>
                       </label>
                     </div>
+                    <p className="text-[11px] text-slate-400 dark:text-slate-500 -mt-2">💡 Emoji 濃度為輔助設定；若與所選人設的符號規則衝突，一律以人設規則為準。</p>
 
-                    {/* 列表格式設定 */}
-                    <div className="flex flex-col gap-1.5">
-                      <label className="text-xs font-bold text-slate-500 dark:text-slate-400">列表格式 (List Format)</label>
-                      <select 
-                        value={listFormat}
-                        onChange={(e) => handleListFormatChange(e.target.value)}
-                        className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-700 dark:text-slate-200 rounded-lg px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                      >
-                        <option value="none">預設 (由 AI 決定)</option>
-                        <option value="1.">數字 (1. 2. 3.)</option>
-                        <option value="(1)">括號數字 ((1) (2) (3))</option>
-                        <option value="1️⃣">Emoji 數字 (1️⃣ 2️⃣ 3️⃣)</option>
-                        <option value="-">橫線 (- - -)</option>
-                        <option value="•">圓點 (• • •)</option>
-                        <option value="✅">勾勾 (✅ ✅ ✅)</option>
-                      </select>
-                    </div>
-
-                    {/* 選擇爆紅範本 */}
+                    {/* 指定爆紅範本 */}
                     <div className="flex flex-col gap-1.5">
                       <label className="text-xs font-bold text-slate-500 dark:text-slate-400">指定爆紅範本學習</label>
                       <div className="flex items-center bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/50 rounded-lg px-2 overflow-hidden focus-within:ring-2 focus-within:ring-amber-500">
                         <BookOpen className="w-4 h-4 text-amber-600 dark:text-amber-500 ml-1 shrink-0" />
-                        <select 
+                        <select
                           value={selectedTemplateId}
                           onChange={(e) => setSelectedTemplateId(e.target.value)}
                           className="bg-transparent text-sm font-medium text-amber-900 dark:text-amber-400 py-2.5 px-2 focus:outline-none cursor-pointer w-full"
@@ -1837,12 +1927,12 @@ ${content}`;
                       </div>
                     </div>
 
-                    {/* Threads 專屬進階設定 */}
+                    {/* Threads 專屬設定 */}
                     {platform === 'Threads' && (
                       <div className="flex flex-wrap items-center gap-4 pt-3 border-t border-slate-100 dark:border-slate-800">
                         <div className="flex items-center gap-2">
                           <span className="text-sm font-medium text-slate-600 dark:text-slate-300">主文拆分：</span>
-                          <select 
+                          <select
                             value={threadsMainCount}
                             onChange={(e) => setThreadsMainCount(e.target.value)}
                             className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-500"
@@ -1855,8 +1945,8 @@ ${content}`;
                           </select>
                         </div>
                         <label className="flex items-center gap-2 cursor-pointer">
-                          <input 
-                            type="checkbox" 
+                          <input
+                            type="checkbox"
                             checked={threadsIncludeReply}
                             onChange={(e) => setThreadsIncludeReply(e.target.checked)}
                             className="w-4 h-4 text-indigo-600 rounded border-slate-300 dark:border-slate-600 focus:ring-indigo-500"
@@ -1869,219 +1959,21 @@ ${content}`;
                 )}
               </div>
 
-              {/* 原始草稿區 */}
-              <div className="flex-1 flex flex-col bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 overflow-hidden min-h-[200px]">
-                <div className="bg-slate-50/80 dark:bg-slate-800/50 px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                  <h2 className="text-sm font-bold text-slate-700 dark:text-slate-300 flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full bg-slate-400"></span>
-                    輸入來源
-                  </h2>
-                  <div className="flex bg-slate-200 dark:bg-slate-700 p-1 rounded-lg overflow-x-auto whitespace-nowrap">
-                    <button onClick={() => setInputType('text')} className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${inputType === 'text' ? 'bg-white dark:bg-slate-600 text-slate-800 dark:text-slate-200 shadow-sm' : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300'}`}>文字</button>
-                    <button onClick={() => setInputType('image')} className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${inputType === 'image' ? 'bg-white dark:bg-slate-600 text-slate-800 dark:text-slate-200 shadow-sm' : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300'}`}>圖片</button>
-                    <button onClick={() => setInputType('url')} className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${inputType === 'url' ? 'bg-white dark:bg-slate-600 text-slate-800 dark:text-slate-200 shadow-sm' : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300'}`}>網址</button>
-                    <button onClick={() => setInputType('study_abroad')} className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${inputType === 'study_abroad' ? 'bg-white dark:bg-slate-600 text-slate-800 dark:text-slate-200 shadow-sm' : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300'}`}>遊學模板</button>
-                    <button onClick={() => setInputType('batch_threads')} className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${inputType === 'batch_threads' ? 'bg-white dark:bg-slate-600 text-slate-800 dark:text-slate-200 shadow-sm' : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300'}`}>批量排程</button>
-                  </div>
-                </div>
-                
-                {inputType === 'text' && (
-                  <textarea
-                    value={input}
-                    onChange={(e) => setInput(e.target.value)}
-                    placeholder="請在此貼上生硬的 AI 草稿或原始條列資料..."
-                    className="flex-1 w-full p-5 resize-none focus:outline-none focus:ring-2 focus:ring-indigo-500/20 text-slate-700 dark:text-slate-200 leading-relaxed text-base bg-transparent"
-                  />
-                )}
-                
-                {inputType === 'image' && (
-                  <div className="flex-1 p-5 flex flex-col items-center justify-center gap-4">
-                    {imageUrl ? (
-                      <div className="relative w-full max-w-sm">
-                        <img src={imageUrl} alt="Uploaded preview" className="w-full h-auto max-h-48 object-contain rounded-lg border border-slate-200 dark:border-slate-700" />
-                        <button 
-                          onClick={() => { setImageUrl(''); setImageFile(null); }}
-                          className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full p-1 shadow-md hover:bg-red-600"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    ) : (
-                      <label className="w-full flex-1 min-h-[150px] flex flex-col items-center justify-center border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-xl cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
-                        <div className="flex flex-col items-center justify-center pt-5 pb-6">
-                          <svg className="w-8 h-8 mb-4 text-slate-500 dark:text-slate-400" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 20 16">
-                            <path stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 13h3a3 3 0 0 0 0-6h-.025A5.56 5.56 0 0 0 16 6.5 5.5 5.5 0 0 0 5.207 5.021C5.137 5.017 5.071 5 5 5a4 4 0 0 0 0 8h2.167M10 15V6m0 0L8 8m2-2 2 2"/>
-                          </svg>
-                          <p className="mb-2 text-sm text-slate-500 dark:text-slate-400"><span className="font-semibold">點擊上傳</span> 或拖曳圖片至此</p>
-                          <p className="text-xs text-slate-500 dark:text-slate-400">支援 PNG, JPG, JPEG</p>
-                        </div>
-                        <input 
-                          type="file" 
-                          className="hidden" 
-                          accept="image/*"
-                          onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            if (file) {
-                              setImageFile(file);
-                              const reader = new FileReader();
-                              reader.onloadend = () => {
-                                setImageUrl(reader.result as string);
-                              };
-                              reader.readAsDataURL(file);
-                            }
-                          }}
-                        />
-                      </label>
-                    )}
-                    <textarea
-                      value={input}
-                      onChange={(e) => setInput(e.target.value)}
-                      placeholder="（選填）請輸入圖片的補充說明或重點提示..."
-                      className="w-full p-3 h-20 resize-none rounded-lg border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 text-slate-700 dark:text-slate-200 text-sm bg-slate-50 dark:bg-slate-800"
-                    />
-                  </div>
-                )}
-                
-                {inputType === 'url' && (
-                  <div className="flex-1 p-5 flex flex-col gap-4">
-                    <div className="flex flex-col gap-2">
-                      <label className="text-sm font-bold text-slate-700 dark:text-slate-300">網址連結</label>
-                      <input 
-                        type="url"
-                        value={urlInput}
-                        onChange={(e) => setUrlInput(e.target.value)}
-                        placeholder="https://example.com/article"
-                        className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-700 dark:text-slate-200 rounded-lg px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                      />
-                    </div>
-                    <textarea
-                      value={input}
-                      onChange={(e) => setInput(e.target.value)}
-                      placeholder="（選填）請輸入針對此網頁的補充說明或重點提示..."
-                      className="flex-1 w-full p-3 resize-none rounded-lg border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 text-slate-700 dark:text-slate-200 text-sm bg-slate-50 dark:bg-slate-800"
-                    />
-                  </div>
-                )}
-
-                {inputType === 'study_abroad' && (
-                  <div className="flex-1 p-5 flex flex-col gap-4 overflow-y-auto">
-                    
-                    <div className="flex flex-col gap-2">
-                      <label className="text-sm font-bold text-slate-700 dark:text-slate-300">選擇文案模板</label>
-                      <select
-                        value={studyAbroadTemplateId}
-                        onChange={(e) => setStudyAbroadTemplateId(e.target.value)}
-                        className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-700 dark:text-slate-200 rounded-lg px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium"
-                      >
-                        {STUDY_ABROAD_TEMPLATES.map(t => (
-                          <option key={t.id} value={t.id}>{t.name}</option>
-                        ))}
-                      </select>
-                    </div>
-
-                    {STUDY_ABROAD_TEMPLATES.find(t => t.id === studyAbroadTemplateId)?.requiresTopic && (
-                      <div className="flex flex-col gap-2 animate-in fade-in slide-in-from-top-2">
-                        <label className="text-sm font-bold text-slate-700 dark:text-slate-300">自訂主題</label>
-                        <input
-                          type="text"
-                          value={customTopic}
-                          onChange={(e) => setCustomTopic(e.target.value)}
-                          placeholder={(STUDY_ABROAD_TEMPLATES.find(t => t.id === studyAbroadTemplateId) as any)?.topicPlaceholder || ''}
-                          className="w-full bg-indigo-50/50 dark:bg-indigo-900/10 border border-indigo-200 dark:border-indigo-800 text-sm text-slate-700 dark:text-slate-200 rounded-lg px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                        />
-                      </div>
-                    )}
-
-                    <div className="grid grid-cols-2 gap-4">
-                      <div className="flex flex-col gap-2">
-                        <label className="text-sm font-bold text-slate-700 dark:text-slate-300">國家</label>
-                        <select
-                          value={country}
-                          onChange={(e) => {
-                            const newCountry = e.target.value;
-                            setCountry(newCountry);
-                            setLocation(COUNTRY_CITY_MAP[newCountry][0]);
-                          }}
-                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-700 dark:text-slate-200 rounded-lg px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                        >
-                          {countries.map(c => (
-                            <option key={c} value={c}>{c}</option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div className="flex flex-col gap-2">
-                        <label className="text-sm font-bold text-slate-700 dark:text-slate-300">城市/地點</label>
-                        <select
-                          value={location}
-                          onChange={(e) => setLocation(e.target.value)}
-                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-700 dark:text-slate-200 rounded-lg px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                        >
-                          {(COUNTRY_CITY_MAP[country] || []).map((city: string) => (
-                            <option key={city} value={city}>{city}</option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-col gap-2">
-                      <label className="text-sm font-bold text-slate-700 dark:text-slate-300">行程天數 (選項)</label>
-                      <input
-                        type="text"
-                        value={days}
-                        onChange={(e) => setDays(e.target.value)}
-                        placeholder="例如：14天13夜、一個月"
-                        className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-700 dark:text-slate-200 rounded-lg px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                      />
-                    </div>
-
-                  </div>
-                )}
-
-                {inputType === 'batch_threads' && (
-                  <div className="flex-1 p-5 flex flex-col gap-4 overflow-y-auto">
-                    <div className="bg-indigo-50/50 dark:bg-indigo-900/10 p-4 rounded-xl border border-indigo-100 dark:border-indigo-800/30">
-                      <h3 className="text-sm font-bold text-indigo-800 dark:text-indigo-300 mb-2 flex items-center gap-2">
-                        <Sparkles className="w-4 h-4" />
-                        自動排程模式
-                      </h3>
-                      <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                        選擇想產出的貼文數量。AI 將根據當前的【目標帳號】（影響國家選擇），自動生成多篇完全不同<strong>主題、風格、人設</strong>的 Threads 貼文！
-                      </p>
-                    </div>
-
-                    <div className="flex flex-col gap-2 mt-2">
-                      <label className="text-sm font-bold text-slate-700 dark:text-slate-300">產出篇數</label>
-                      <select
-                        value={batchCount}
-                        onChange={(e) => setBatchCount(Number(e.target.value))}
-                        className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-700 dark:text-slate-200 rounded-lg px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium"
-                      >
-                        <option value={5}>5 篇 (適合短天期排程)</option>
-                        <option value={10}>10 篇 (適合一週兩更)</option>
-                        <option value={15}>15 篇 (適合每日更)</option>
-                        <option value={20}>20 篇 (極限爆肝量產)</option>
-                      </select>
-                    </div>
-                  </div>
-                )}
-              </div>
-              
               {/* 執行按鈕 */}
               <button
                 onClick={handleGenerate}
-                disabled={isLoading || (inputType === 'text' && !input.trim()) || (inputType === 'image' && !imageUrl) || (inputType === 'url' && !urlInput.trim()) || (inputType === 'study_abroad' && (!country || !location || !days || (STUDY_ABROAD_TEMPLATES.find(t => t.id === studyAbroadTemplateId)?.requiresTopic && !customTopic)))}
+                disabled={isLoading || (inputType === 'text' && !rawMaterial.trim()) || (inputType === 'image' && !imageUrl) || (inputType === 'url' && !urlInput.trim())}
                 className="w-full bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 dark:disabled:bg-indigo-800 disabled:cursor-not-allowed text-white font-semibold py-4 px-6 rounded-2xl shadow-sm transition-all flex items-center justify-center gap-2 text-base active:scale-[0.99] shrink-0"
               >
                 {isLoading ? (
                   <>
                     <Loader2 className="w-5 h-5 animate-spin" />
-                    <span>{inputType === 'batch_threads' ? `批量生成中 (需要較長等待時間)...` : 'A/B 測試版本生成中...'}</span>
+                    <span>A/B 測試版本生成中...</span>
                   </>
                 ) : (
                   <>
                     <Wand2 className="w-5 h-5" />
-                    <span>{inputType === 'batch_threads' ? `執行去 AI 化 (產出 ${batchCount} 篇)` : '執行去 AI 化 (產出雙版本)'}</span>
+                    <span>執行去 AI 化 (產出雙版本)</span>
                   </>
                 )}
               </button>
@@ -2229,6 +2121,24 @@ ${content}`;
                     </button>
                   </div>
                 </div>
+
+                {/* 去 AI 化：殘留違禁詞警示 */}
+                {aiPhraseHits.length > 0 && (
+                  <div className="bg-rose-50 dark:bg-rose-900/20 px-4 py-3 border-t border-rose-100 dark:border-rose-800/50 animate-in fade-in slide-in-from-bottom-2 z-10">
+                    <div className="flex items-start gap-2">
+                      <span className="text-rose-500 text-sm mt-0.5">⚠️</span>
+                      <div className="flex-1">
+                        <p className="text-xs font-bold text-rose-600 dark:text-rose-400 mb-1.5">偵測到 {aiPhraseHits.length} 個 AI 味／公關腔詞彙，建議手動改寫：</p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {aiPhraseHits.map((w, i) => (
+                            <span key={i} className="text-xs font-medium text-rose-700 dark:text-rose-300 bg-rose-100 dark:bg-rose-900/40 px-2 py-0.5 rounded-md border border-rose-200 dark:border-rose-800/50">{w}</span>
+                          ))}
+                        </div>
+                      </div>
+                      <button onClick={() => setAiPhraseHits([])} className="text-rose-400 hover:text-rose-600 dark:hover:text-rose-200">×</button>
+                    </div>
+                  </div>
+                )}
 
                 {/* 語氣檢測結果區塊 */}
                 {toneCheckResult && (
@@ -2438,15 +2348,22 @@ ${content}`;
                           <span className="text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 px-2 py-1 rounded-md">
                             {new Date(item.timestamp).toLocaleString()}
                           </span>
-                          <span className="text-xs font-medium bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 px-2 py-1 rounded-md">
-                            {item.targetAccount || '未指定帳號'}
-                          </span>
+                          {item.audienceStage && (
+                            <span className="text-xs font-medium bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 px-2 py-1 rounded-md">
+                              {item.audienceStage}
+                            </span>
+                          )}
+                          {item.persona && (
+                            <span className="text-xs font-medium bg-purple-50 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 px-2 py-1 rounded-md">
+                              {item.persona}
+                            </span>
+                          )}
                           <span className="text-xs font-medium bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 px-2 py-1 rounded-md">
                             {item.platform}
                           </span>
                         </div>
                         <p className="text-sm text-slate-800 dark:text-slate-200 font-medium line-clamp-1 mb-1">
-                          草稿：{item.input}
+                          {item.input}
                         </p>
                         <p className="text-sm text-slate-500 dark:text-slate-400 line-clamp-2">
                           結果：{item.versions?.[0]?.content || '無內容'}

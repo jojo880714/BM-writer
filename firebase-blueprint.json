@@ -41,6 +41,12 @@
           "items": { "type": "string" }
         },
         "platform": { "type": "string" },
+        "bookTitle": { "type": "string", "description": "Book title" },
+        "author": { "type": "string", "description": "Author or speaker" },
+        "painTags": { "type": "array", "items": { "type": "string" }, "description": "Audience / pain-point tags" },
+        "audienceStage": { "type": "string", "description": "Funnel stage: TOFU / MOFU / BOFU" },
+        "category": { "type": "string", "description": "Content category 1-7" },
+        "persona": { "type": "string", "description": "Persona A / B / C" },
         "createdBy": { "type": "string" },
         "profileId": { "type": "string" }
       },
