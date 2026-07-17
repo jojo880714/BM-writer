@@ -9,6 +9,8 @@ import {
 import { auth, db, loginWithGoogle, logout } from './firebase';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { collection, doc, setDoc, onSnapshot, deleteDoc, getDocs, query, where, serverTimestamp } from 'firebase/firestore';
+import BookLibrary from './BookLibrary';
+import { Book, BookMaterial, MATERIAL_TYPES, subscribeBooks, fetchMaterials } from './books';
 
 // ============================================================================
 // 💡 API 串接與設定區塊
@@ -310,6 +312,7 @@ interface Template {
 interface Version {
   title: string;
   content: string;
+  citations?: string[];  // 忠實生成：這一版用到的素材編號（M1、M2…），供編輯核對出處
 }
 
 interface HistoryItem {
@@ -327,6 +330,9 @@ interface HistoryItem {
   category?: string;
   persona?: string;
   createdBy?: string;
+  // 書庫忠實生成欄位（可複現/可稽核：這次生成用了哪本書、哪幾顆素材）
+  bookId?: string;
+  usedMaterialIds?: string[];
 }
 
 interface Profile {
@@ -355,7 +361,7 @@ const cleanJSONParse = (text: string) => {
 
 export default function App() {
   // 頁籤狀態
-  const [activeTab, setActiveTab] = useState<'generator' | 'library' | 'history'>('generator');
+  const [activeTab, setActiveTab] = useState<'generator' | 'books' | 'library' | 'history'>('generator');
   const [darkMode, setDarkMode] = useState(false);
 
   // 範本庫狀態
@@ -382,7 +388,18 @@ export default function App() {
   const [author, setAuthor] = useState('');
   const [painTags, setPainTags] = useState<string[]>([]);
   const [painTagInput, setPainTagInput] = useState('');
-  const [rawMaterial, setRawMaterial] = useState(''); // 書籍素材庫
+  const [rawMaterial, setRawMaterial] = useState(''); // 書籍素材庫（手動貼；選書後變成「臨時補充素材」）
+
+  // 書庫選書（MVP 2026-07-17）：選一本書 → 素材自動帶入 → AI 只依素材生成
+  const [books, setBooks] = useState<Book[]>([]);
+  const [selectedBookId, setSelectedBookId] = useState<string>('none');
+  const [bookMaterials, setBookMaterials] = useState<BookMaterial[]>([]);
+  const [checkedMaterialIds, setCheckedMaterialIds] = useState<Set<string>>(new Set());
+  const [loadingMaterials, setLoadingMaterials] = useState(false);
+  // 生成當下實際餵入的素材（編號 M1…Mn），供產出後引用回指
+  const [generationMaterials, setGenerationMaterials] = useState<{ mid: string; material: BookMaterial }[]>([]);
+  const [needsMoreInfo, setNeedsMoreInfo] = useState<string | null>(null); // 模型回報素材不足時的缺料說明
+  const [expandedCitation, setExpandedCitation] = useState<string | null>(null);
 
   // 圖書行銷狀態 - 漏斗與派工
   const [audienceStage, setAudienceStage] = useState<'TOFU' | 'MOFU' | 'BOFU'>('TOFU');
@@ -530,6 +547,43 @@ export default function App() {
       if (unsubTemplates) unsubTemplates();
     };
   }, [user, isAuthReady]);
+
+  // 監聽共用書庫（全團隊同一份，登入即可讀寫）
+  useEffect(() => {
+    if (!user) { setBooks([]); setSelectedBookId('none'); return; }
+    return subscribeBooks(setBooks);
+  }, [user]);
+
+  // 選書 → 載入該書素材並自動帶入書名/作者；已驗證的素材預設勾選
+  const handleSelectBook = async (bookId: string) => {
+    setSelectedBookId(bookId);
+    setBookMaterials([]);
+    setCheckedMaterialIds(new Set());
+    if (bookId === 'none') return;
+    const book = books.find(b => b.id === bookId);
+    if (book) {
+      setBookTitle(book.title);
+      setAuthor(book.author);
+    }
+    setLoadingMaterials(true);
+    try {
+      const mats = await fetchMaterials(bookId);
+      setBookMaterials(mats);
+      setCheckedMaterialIds(new Set(mats.filter(m => m.verified).map(m => m.id)));
+    } catch (e: any) {
+      showToast(`載入素材失敗：${e.message}`);
+    } finally {
+      setLoadingMaterials(false);
+    }
+  };
+
+  const toggleMaterialChecked = (mid: string) => {
+    setCheckedMaterialIds(prev => {
+      const next = new Set(prev);
+      if (next.has(mid)) next.delete(mid); else next.add(mid);
+      return next;
+    });
+  };
 
   useEffect(() => {
     const savedDarkMode = localStorage.getItem('dark_mode');
@@ -933,7 +987,14 @@ ${styleAnalysisInput}`;
   // ============================================================================
   const handleGenerate = async () => {
     // 驗證：需有素材來源，且圖片/網址模式需有對應輸入
-    const hasMaterial = rawMaterial.trim().length > 0;
+    const usingBook = selectedBookId !== 'none';
+    const selectedMaterials = usingBook ? bookMaterials.filter(m => checkedMaterialIds.has(m.id)) : [];
+    // 生成前閘門（忠實生成第一關）：選書模式必須至少勾 1 顆素材，擋下「沒料硬寫」
+    if (usingBook && selectedMaterials.length === 0) {
+      showToast('這本書還沒有勾選任何素材——請先在書庫入庫素材，或勾選要使用的素材。');
+      return;
+    }
+    const hasMaterial = rawMaterial.trim().length > 0 || selectedMaterials.length > 0;
     if (inputType === 'text' && !hasMaterial) {
       showToast('請先貼上書籍素材（章節原文／金句／重點摘要）！');
       return;
@@ -953,6 +1014,8 @@ ${styleAnalysisInput}`;
     setActiveVersionIdx(0);
     setToneCheckResult(null);
     setAiPhraseHits([]);
+    setNeedsMoreInfo(null);
+    setExpandedCitation(null);
 
     try {
       const actualTone = tone === '自訂' ? customTone : tone;
@@ -963,12 +1026,30 @@ ${styleAnalysisInput}`;
       const stageDef = STAGES.find(s => s.id === audienceStage) || STAGES[0];
 
       // 素材來源區塊
+      // 選書模式：素材顆粒編號化 [M1]…[Mn]，是引用回指（citations）的地基
+      const matTypeName = (t: string) => MATERIAL_TYPES.find(x => x.id === t)?.name || t;
+      const numberedMaterials: { mid: string; material: BookMaterial }[] = [];
       let materialBlock = rawMaterial.trim();
-      if (inputType === 'image') {
+      if (usingBook) {
+        selectedMaterials.forEach((m, i) => numberedMaterials.push({ mid: `M${i + 1}`, material: m }));
+        materialBlock = numberedMaterials.map(({ mid, material }) =>
+          `[${mid}]（${matTypeName(material.type)}｜出處：${material.sourceLocation}）\n${material.text}`
+        ).join('\n\n');
+        if (rawMaterial.trim()) {
+          materialBlock += `\n\n[M0]（編輯臨時補充素材，僅供本次使用）\n${rawMaterial.trim()}`;
+        }
+      } else if (inputType === 'image') {
         materialBlock = `（素材來源：使用者上傳的圖片，請辨識圖片中的文字/重點作為素材）${input.trim() ? `\n補充說明：${input.trim()}` : ''}${rawMaterial.trim() ? `\n書籍素材：${rawMaterial.trim()}` : ''}`;
       } else if (inputType === 'url') {
         materialBlock = `（素材來源：以下網址內容）${urlInput}\n請分析此網頁內容作為素材。${input.trim() ? `\n補充說明：${input.trim()}` : ''}${rawMaterial.trim() ? `\n書籍素材：${rawMaterial.trim()}` : ''}`;
       }
+      setGenerationMaterials(numberedMaterials);
+
+      // 書籍背景（策展欄位，僅當背景理解用，事實仍以素材為準）
+      const selectedBook = usingBook ? books.find(b => b.id === selectedBookId) : undefined;
+      const bookBackground = selectedBook
+        ? `${selectedBook.summary ? `【本書定位】：${selectedBook.summary}\n` : ''}${selectedBook.targetReader ? `【目標讀者】：${selectedBook.targetReader}\n` : ''}`
+        : '';
 
       let prompt = `你是一位資深的圖書行銷企劃，請根據以下設定，為這本書產出可「直接發佈」的社群貼文。
 
@@ -977,7 +1058,7 @@ ${styleAnalysisInput}`;
 【核心客群 / 痛點標籤】：${painTags.length ? painTags.join('、') : '（未指定，請自行從素材判斷主要受眾與痛點）'}
 
 【受眾生命週期階段】：${stageDef.name}（${stageDef.desc}）
-
+${bookBackground}
 ${selectedPersona.rules}
 
 【內容分類：分類 ${selectedCat.id} — ${selectedCat.name}】
@@ -994,8 +1075,10 @@ ${materialBlock || '（未提供文字素材，請依補充說明／圖片／網
 # 產出要求
 1. 嚴格遵守上面「人設」的四層規則（開頭公式 / 段落節奏 / 符號規則 / 禁止句型），以及「內容分類」的貼文結構。
 2. 全程套用系統的去 AI 化禁用詞庫與真人感轉換公式：把抽象理論改寫成「具體動作 + 場景」，能落地就不要講大道理。
-3. 只根據書籍素材發揮，不要杜撰素材裡沒有的內容。
-4. 請產出「兩個切入點不同」的版本（例如：版本 A — 痛點放大、版本 B — 換位／故事切入），方便 A/B 測試。
+3. 【忠實生成鐵則】事實層只能來自【書籍素材】：素材未提及的具體情節、數據、案例、人物、引文，一律不得杜撰。表達方式與行銷語氣可以自由發揮，但事實必須忠實於素材。
+4. 請產出「兩個切入點不同」的版本（例如：版本 A — 痛點放大、版本 B — 換位／故事切入），方便 A/B 測試。${usingBook ? `
+5. 【引用回指】每個版本都要在 citations 欄位列出「實際用到內容」的素材編號（如 ["M1","M3"]），供編輯核對出處；沒用到的不要列。
+6. 【素材不足退場】若素材不足以支撐這個內容分類與階段的貼文（例如需要故事但素材全是數據），不要硬掰：把 needsMoreMaterial 設為 true，並在 missing 欄位具體說明「還缺什麼類型的素材」（此時 versions 可為空陣列）。` : ''}
 `;
 
       if (platform === 'Threads') {
@@ -1020,10 +1103,10 @@ ${materialBlock || '（未提供文字素材，請依補充說明／圖片／網
       prompt += `\n請務必只輸出 JSON 格式，不要包含任何其他文字：
 {
   "versions": [
-    { "title": "版本 A (切入點說明)", "content": "貼文內容..." },
-    { "title": "版本 B (切入點說明)", "content": "貼文內容..." }
+    { "title": "版本 A (切入點說明)", "content": "貼文內容..."${usingBook ? ', "citations": ["M1", "M2"]' : ''} },
+    { "title": "版本 B (切入點說明)", "content": "貼文內容..."${usingBook ? ', "citations": ["M3"]' : ''} }
   ],
-  "hashtags": [${generateHashtags ? '"#tag1", "#tag2"' : ''}]
+  "hashtags": [${generateHashtags ? '"#tag1", "#tag2"' : ''}]${usingBook ? ',\n  "needsMoreMaterial": false,\n  "missing": ""' : ''}
 }`;
 
       let contents: any = prompt;
@@ -1050,7 +1133,8 @@ ${materialBlock || '（未提供文字素材，請依補充說明／圖片／網
         contents,
         config: {
           systemInstruction: SYSTEM_PROMPT,
-          temperature: selectedTemplateId !== 'none' ? 0.75 : 0.85,
+          // 選書忠實模式降溫：事實鎖素材、溫度給文采不給事實
+          temperature: usingBook ? 0.65 : (selectedTemplateId !== 'none' ? 0.75 : 0.85),
           responseMimeType: "application/json",
           responseSchema: {
             type: Type.OBJECT,
@@ -1061,17 +1145,28 @@ ${materialBlock || '（未提供文字素材，請依補充說明／圖片／網
                   type: Type.OBJECT,
                   properties: {
                     title: { type: Type.STRING, description: "版本標題，例如：版本 A (痛點放大)" },
-                    content: { type: Type.STRING, description: "貼文內容" }
+                    content: { type: Type.STRING, description: "貼文內容" },
+                    ...(usingBook ? {
+                      citations: {
+                        type: Type.ARRAY,
+                        items: { type: Type.STRING },
+                        description: "此版本實際用到的素材編號，例如 M1、M3"
+                      }
+                    } : {})
                   },
-                  required: ["title", "content"]
+                  required: usingBook ? ["title", "content", "citations"] : ["title", "content"]
                 }
               },
               hashtags: {
                 type: Type.ARRAY,
                 items: { type: Type.STRING }
-              }
+              },
+              ...(usingBook ? {
+                needsMoreMaterial: { type: Type.BOOLEAN, description: "素材不足以支撐本次需求時為 true" },
+                missing: { type: Type.STRING, description: "素材不足時，具體說明還缺什麼類型的素材" }
+              } : {})
             },
-            required: ["versions", "hashtags"]
+            required: usingBook ? ["versions", "hashtags", "needsMoreMaterial"] : ["versions", "hashtags"]
           },
           tools: tools.length > 0 ? tools : undefined,
         },
@@ -1082,6 +1177,15 @@ ${materialBlock || '（未提供文字素材，請依補充說明／圖片／網
       const result = JSON.parse(text);
       const generatedVersions: Version[] = result.versions || [];
       const generatedHashtags: string[] = result.hashtags || [];
+
+      // 生成後閘門（忠實生成第二關）：模型回報素材不足 → 顯示缺什麼，不硬出文案
+      if (usingBook && result.needsMoreMaterial) {
+        setNeedsMoreInfo(result.missing || '模型判斷目前素材不足以支撐這個內容分類，請到書庫補充素材。');
+        if (generatedVersions.length === 0) {
+          setIsLoading(false);
+          return; // 沒有可信的產出，不進歷史紀錄
+        }
+      }
 
       setVersions(generatedVersions);
       setHashtags(generatedHashtags);
@@ -1107,6 +1211,8 @@ ${materialBlock || '（未提供文字素材，請依補充說明／圖片／網
         audienceStage,
         category: `分類 ${selectedCat.id}：${selectedCat.name}`,
         persona: `${selectedPersona.id}．${selectedPersona.name}`,
+        // 可複現/可稽核：這次生成用了哪本書、哪幾顆素材
+        ...(usingBook ? { bookId: selectedBookId, usedMaterialIds: selectedMaterials.map(m => m.id) } : {}),
       });
 
       // 同步至 Google 試算表 (如果已設定)
@@ -1380,6 +1486,15 @@ ${content}`;
             >
               <PenTool className="w-4 h-4" />
               <span className="hidden sm:inline">去 AI 化生成</span>
+            </button>
+            <button
+              onClick={() => setActiveTab('books')}
+              className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-all whitespace-nowrap ${
+                activeTab === 'books' ? 'bg-white dark:bg-slate-700 text-sky-600 dark:text-sky-400 shadow-sm' : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+              }`}
+            >
+              <BookOpen className="w-4 h-4" />
+              <span className="hidden sm:inline">書庫</span>
             </button>
             <button
               onClick={() => setActiveTab('library')}
@@ -1690,12 +1805,69 @@ ${content}`;
                 </div>
               </div>
 
+              {/* 選書帶入素材（共用書庫）：一次建檔、重複使用，AI 只依素材生成 */}
+              <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-sky-200 dark:border-sky-900/60 overflow-hidden">
+                <div className="bg-sky-50/80 dark:bg-sky-900/20 px-5 py-3.5 border-b border-sky-200 dark:border-sky-900/60 flex items-center justify-between gap-3 flex-wrap">
+                  <h2 className="text-sm font-bold text-slate-700 dark:text-slate-300 flex items-center gap-2">
+                    <BookOpen className="w-4 h-4 text-sky-500" />
+                    從書庫選書（AI 只依素材生成，可查證）
+                  </h2>
+                  <select
+                    value={selectedBookId}
+                    onChange={(e) => handleSelectBook(e.target.value)}
+                    className="text-sm px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 outline-none focus:border-sky-400 max-w-[60vw]"
+                  >
+                    <option value="none">不選書（手動貼素材）</option>
+                    {[...books].sort((a, b) => (a.status === 'ready' ? -1 : 1) - (b.status === 'ready' ? -1 : 1)).map(b => (
+                      <option key={b.id} value={b.id}>{b.status === 'ready' ? '' : '〔草稿〕'}《{b.title || '未命名'}》{b.author ? `｜${b.author}` : ''}</option>
+                    ))}
+                  </select>
+                </div>
+                {selectedBookId !== 'none' && (
+                  <div className="px-5 py-3 flex flex-col gap-2">
+                    {loadingMaterials ? (
+                      <div className="flex items-center gap-2 text-sm text-slate-400 py-2"><Loader2 className="w-4 h-4 animate-spin" /> 載入素材中…</div>
+                    ) : bookMaterials.length === 0 ? (
+                      <div className="text-sm text-amber-600 dark:text-amber-400 py-1">
+                        ⚠ 這本書還沒有素材——請先到「書庫」分頁入庫（金句／摘要／重點，每顆帶出處），AI 才有可信的事實來源。
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs text-slate-400">勾選要餵給 AI 的素材（已驗證的預設勾選）：已選 {checkedMaterialIds.size} / {bookMaterials.length} 顆</span>
+                          {checkedMaterialIds.size > 0 && checkedMaterialIds.size < 3 && (
+                            <span className="text-[11px] text-amber-500">素材偏少，建議 3 顆以上，產出較不易單薄</span>
+                          )}
+                        </div>
+                        <div className="flex flex-col gap-1.5 max-h-44 overflow-y-auto">
+                          {bookMaterials.map(m => (
+                            <label key={m.id} className={`flex items-start gap-2.5 px-3 py-2 rounded-lg border cursor-pointer transition-colors ${
+                              checkedMaterialIds.has(m.id)
+                                ? 'bg-sky-50/60 dark:bg-sky-900/20 border-sky-200 dark:border-sky-800'
+                                : 'bg-slate-50 dark:bg-slate-800/40 border-transparent opacity-70'
+                            }`}>
+                              <input type="checkbox" className="mt-1 rounded" checked={checkedMaterialIds.has(m.id)} onChange={() => toggleMaterialChecked(m.id)} />
+                              <div className="min-w-0 flex-1">
+                                <p className="text-xs text-slate-700 dark:text-slate-200 line-clamp-2 whitespace-pre-wrap">{m.text}</p>
+                                <p className="text-[10px] text-slate-400 mt-0.5">
+                                  {MATERIAL_TYPES.find(t => t.id === m.type)?.name || m.type} · {m.sourceLocation}{!m.verified && ' · 未驗證'}
+                                </p>
+                              </div>
+                            </label>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+
               {/* 書籍素材庫 */}
               <div className="flex-1 flex flex-col bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 overflow-hidden min-h-[220px]">
                 <div className="bg-slate-50/80 dark:bg-slate-800/50 px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
                   <h2 className="text-sm font-bold text-slate-700 dark:text-slate-300 flex items-center gap-2">
                     <span className="w-2 h-2 rounded-full bg-indigo-500"></span>
-                    書籍素材庫
+                    {selectedBookId !== 'none' ? '臨時補充素材（選填，僅本次使用，不入書庫）' : '書籍素材庫'}
                   </h2>
                   <div className="flex bg-slate-200 dark:bg-slate-700 p-1 rounded-lg overflow-x-auto whitespace-nowrap">
                     <button onClick={() => setInputType('text')} className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${inputType === 'text' ? 'bg-white dark:bg-slate-600 text-slate-800 dark:text-slate-200 shadow-sm' : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300'}`}>文字素材</button>
@@ -1962,7 +2134,10 @@ ${content}`;
               {/* 執行按鈕 */}
               <button
                 onClick={handleGenerate}
-                disabled={isLoading || (inputType === 'text' && !rawMaterial.trim()) || (inputType === 'image' && !imageUrl) || (inputType === 'url' && !urlInput.trim())}
+                disabled={isLoading
+                  || (selectedBookId !== 'none' && checkedMaterialIds.size === 0)
+                  || (selectedBookId === 'none' && inputType === 'text' && !rawMaterial.trim())
+                  || (inputType === 'image' && !imageUrl) || (inputType === 'url' && !urlInput.trim())}
                 className="w-full bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 dark:disabled:bg-indigo-800 disabled:cursor-not-allowed text-white font-semibold py-4 px-6 rounded-2xl shadow-sm transition-all flex items-center justify-center gap-2 text-base active:scale-[0.99] shrink-0"
               >
                 {isLoading ? (
@@ -1981,8 +2156,20 @@ ${content}`;
 
             {/* 右欄：輸出區 */}
             <div className="flex flex-col lg:h-[calc(100vh-140px)] min-h-[500px]">
+
+              {/* 素材不足退場（忠實生成第二關）：模型判斷素材不夠，主動要料而不是硬掰 */}
+              {needsMoreInfo && (
+                <div className="mb-3 p-4 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-300 dark:border-amber-700 text-sm text-amber-800 dark:text-amber-300 flex items-start gap-2.5">
+                  <span className="text-base leading-none pt-0.5">⚠️</span>
+                  <div>
+                    <b>素材不足，AI 沒有硬掰。</b>還缺：{needsMoreInfo}
+                    <button onClick={() => setActiveTab('books')} className="ml-2 underline font-medium hover:text-amber-600">去書庫補素材 →</button>
+                  </div>
+                </div>
+              )}
+
               <div className="flex-1 flex flex-col bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 overflow-hidden relative">
-                
+
                 {/* 版本切換 Tabs */}
                 {versions.length > 3 ? (
                   <div className="bg-indigo-50/50 dark:bg-indigo-950/30 px-4 py-3 border-b border-indigo-100 dark:border-indigo-900/50 flex items-center gap-3">
@@ -2122,6 +2309,46 @@ ${content}`;
                   </div>
                 </div>
 
+                {/* 引用素材回指（忠實生成可查證）：這一版文案根據哪幾顆素材，點開核對原文與出處 */}
+                {versions.length > 0 && (versions[activeVersionIdx]?.citations?.length ?? 0) > 0 && (
+                  <div className="bg-sky-50/70 dark:bg-sky-900/20 px-4 py-3 border-t border-sky-100 dark:border-sky-800/50 z-10">
+                    <p className="text-xs font-bold text-sky-700 dark:text-sky-400 mb-1.5 flex items-center gap-1">
+                      <BookOpen className="w-3.5 h-3.5" /> 此版本引用的素材（點擊核對原文出處）：
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {versions[activeVersionIdx].citations!.map(mid => {
+                        const found = generationMaterials.find(g => g.mid === mid);
+                        const label = mid === 'M0' ? 'M0 · 編輯補充' : found
+                          ? `${mid} · ${MATERIAL_TYPES.find(t => t.id === found.material.type)?.name || ''} · ${found.material.sourceLocation}`
+                          : mid;
+                        return (
+                          <button key={mid}
+                            onClick={() => setExpandedCitation(expandedCitation === mid ? null : mid)}
+                            className={`text-xs font-medium px-2 py-0.5 rounded-md border transition-colors ${
+                              expandedCitation === mid
+                                ? 'bg-sky-600 text-white border-sky-600'
+                                : 'text-sky-700 dark:text-sky-300 bg-sky-100 dark:bg-sky-900/40 border-sky-200 dark:border-sky-800/50 hover:border-sky-400'
+                            }`}>
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {expandedCitation && (
+                      <div className="mt-2 p-3 rounded-lg bg-white dark:bg-slate-800 border border-sky-200 dark:border-sky-800 text-xs text-slate-600 dark:text-slate-300 whitespace-pre-wrap">
+                        {expandedCitation === 'M0'
+                          ? (rawMaterial.trim() || '（本次的臨時補充素材）')
+                          : (generationMaterials.find(g => g.mid === expandedCitation)?.material.text || '（找不到對應素材，可能已被刪除）')}
+                        {expandedCitation !== 'M0' && (
+                          <div className="mt-1.5 text-[11px] text-slate-400">
+                            出處：{generationMaterials.find(g => g.mid === expandedCitation)?.material.sourceLocation || '—'}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* 去 AI 化：殘留違禁詞警示 */}
                 {aiPhraseHits.length > 0 && (
                   <div className="bg-rose-50 dark:bg-rose-900/20 px-4 py-3 border-t border-rose-100 dark:border-rose-800/50 animate-in fade-in slide-in-from-bottom-2 z-10">
@@ -2202,6 +2429,17 @@ ${content}`;
 
               </div>
             </div>
+          </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* 頁籤：共用書庫（一次建檔、重複使用；AI 只依素材生成） */}
+        {/* ========================================================================= */}
+        {activeTab === 'books' && (
+          <div className="animate-in fade-in">
+            {user
+              ? <BookLibrary uid={user.uid} showToast={showToast} />
+              : <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-12 text-center text-slate-400">請先登入 Google 帳號，才能使用共用書庫。</div>}
           </div>
         )}
 

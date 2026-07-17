@@ -109,5 +109,44 @@ service cloud.firestore {
       allow update: if isExistingDocCreator() && isValidTemplate(request.resource.data) && creatorUnchanged();
       allow delete: if isExistingDocCreator() || isAdmin();
     }
+
+    // ===============================================================
+    // 書庫（MVP 2026-07-17）：全團隊「共用」，單一權限——
+    // 登入成員即可讀寫（book / 素材 / 冷凍全文），不做角色分級。
+    // 注意：本專案的 Google 登入即代表團隊成員；若之後開放外部註冊，
+    // 需改成 membership 白名單制（Phase 2）。
+    // ===============================================================
+    function isValidBook(data) {
+      return hasRequiredFields(['title', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
+             isValidString(data.title, 0, 300) &&
+             data.status in ['draft', 'ready'] &&
+             data.createdBy is string;
+    }
+    function isValidMaterial(data) {
+      return hasRequiredFields(['type', 'text', 'sourceLocation', 'verified', 'createdBy', 'createdAt']) &&
+             data.type in ['quote', 'summary', 'excerpt', 'keypoint', 'blurb', 'fact'] &&
+             isValidString(data.text, 1, 20000) &&
+             isValidString(data.sourceLocation, 1, 300) &&
+             data.verified is bool;
+    }
+
+    match /books/{bookId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidBook(request.resource.data);
+      // 共用書庫：更新用 merge 寫入（如只更新 updatedAt/hasFullText），不強制重驗全欄位
+      allow update: if isAuthenticated();
+      allow delete: if isAuthenticated();
+
+      match /materials/{materialId} {
+        allow read: if isAuthenticated();
+        allow create, update: if isAuthenticated() && isValidMaterial(request.resource.data);
+        allow delete: if isAuthenticated();
+      }
+
+      // 冷凍全文：僅封存備份（受版權內容），登入成員可讀寫；生成流程不讀取
+      match /fulltext/{chunkId} {
+        allow read, write: if isAuthenticated();
+      }
+    }
   }
 }
